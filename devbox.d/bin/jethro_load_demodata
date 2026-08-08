@@ -70,6 +70,14 @@ pending_migrations() {
 	done
 }
 
+# The fake SMS rows use provider values introduced in the 2.40 schema.
+load_sms_history=false
+if ! series_lt "$target" 2.40; then
+	load_sms_history=true
+	fakesmses=$testdata/fakesmses.sql.gz
+	fakesmses_tsv=$testdata/fakesmses.tsv.gz
+	[[ -f $fakesmses && -f $fakesmses_tsv ]] || fail "Missing fake SMS fixture: $fakesmses or $fakesmses_tsv"
+fi
 # Empty database first, so a reload cannot leave tables behind that the dump and
 # the upgrade scripts no longer know about.
 mariadb_recreate_db "$db"
@@ -89,9 +97,24 @@ while IFS=$'\t' read -r _series phase migration; do
 	fi
 done < <(pending_migrations | LC_ALL=C sort -t $'\t' -k1,1V -k2,2n -k3,3V)
 
+sms_summary=
+if $load_sms_history; then
+	# Decompress the rows beside the SQL's LOAD DATA working directory.
+	echo "Loading fake SMS history: $fakesmses"
+	fakesmses_dir=$(mktemp -d)
+	trap 'rm -rf "$fakesmses_dir"' EXIT
+	zcat "$fakesmses_tsv" > "$fakesmses_dir/fakesmses.tsv"
+	fakesmses_sql="$PWD/$fakesmses"
+	( cd "$fakesmses_dir" && zcat "$fakesmses_sql" | mariadb --local-infile=1 "$db" )
+
+	# The database is already utf8mb4; clear the 2.40 upgrade's charset warning.
+	mariadb "$db" -e "DELETE FROM setting WHERE symbol='NEEDS_UTF8MB4_UPGRADE';"
+	sms_summary=", ', ', (SELECT COUNT(*) FROM sms), ' SMSes'"
+fi
+
 if [[ -n "$system_name" ]]; then
 	mariadb "$db" -e "UPDATE setting SET value='${system_name//\'/\'\'}' WHERE symbol='SYSTEM_NAME' AND value='Functional Testing';"
 fi
 
-mariadb "$db" -sNBe "SELECT CONCAT('Loaded into \`$db\`: ', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'), ' tables, ', (SELECT COUNT(*) FROM _person), ' people');"
+mariadb "$db" -sNBe "SELECT CONCAT('Loaded into \`$db\`: ', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'), ' tables, ', (SELECT COUNT(*) FROM _person), ' people'$sms_summary);"
 echo "Connect with: devbox run mariadb $db"
