@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "a098d508b3e5e2b4325bfd86ccf5a775",
+    "content-hash": "72e23f9adf9375af4371644884de3b9d",
     "packages": [
         {
             "name": "cweagans/composer-configurable-plugin",
@@ -202,8 +202,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-01T06:59:29+00:00",
-            "published-time": "2026-10-01T07:01:28+00:00"
+            "time": "2026-10-01T06:59:29+00:00"
         },
         {
             "name": "drewm/mailchimp-api",
@@ -318,8 +317,129 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-22T16:52:20+00:00",
-            "published-time": "2026-11-22T22:05:57+00:00"
+            "time": "2026-11-22T16:52:20+00:00"
+        },
+        {
+            "name": "jethro/jethro-sms",
+            "version": "2.40.4",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/jethro-chms/jethro-sms.git",
+                "reference": "3c94888a869e65e67fc8345221b29ed1df73b3ff"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/jethro-chms/jethro-sms/zipball/3c94888a869e65e67fc8345221b29ed1df73b3ff",
+                "reference": "3c94888a869e65e67fc8345221b29ed1df73b3ff",
+                "shasum": ""
+            },
+            "require": {
+                "ext-mbstring": "*",
+                "jethro/jethro-utils": "^1.0",
+                "php": ">=8.2"
+            },
+            "bin": [
+                "bin/jethro-sms"
+            ],
+            "type": "library",
+            "autoload": {
+                "files": [
+                    "src/load.php"
+                ]
+            },
+            "scripts": {
+                "test": [
+                    "php tests/run.php"
+                ]
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "description": "Provider-agnostic SMS engine and CLI: MobileMessage, 5CentSMS v5, Cellcast; token expansion, segment/cost maths, opaque sender-registration state machines.",
+            "support": {
+                "source": "https://github.com/jethro-chms/jethro-sms/tree/2.40.4",
+                "issues": "https://github.com/jethro-chms/jethro-sms/issues"
+            },
+            "time": "2026-12-11T00:58:12+00:00"
+        },
+        {
+            "name": "jethro/jethro-url-shortener",
+            "version": "v0.3.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/jethro-chms/jethro-url-shortener.git",
+                "reference": "d6e798586559f3e4d1e5898e81c103f68da92ad4"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/jethro-chms/jethro-url-shortener/zipball/d6e798586559f3e4d1e5898e81c103f68da92ad4",
+                "reference": "d6e798586559f3e4d1e5898e81c103f68da92ad4",
+                "shasum": ""
+            },
+            "require": {
+                "ext-curl": "*",
+                "ext-hash": "*",
+                "ext-json": "*",
+                "php": ">=8.1"
+            },
+            "type": "library",
+            "autoload": {
+                "files": [
+                    "src/php/UrlShortener.php"
+                ]
+            },
+            "scripts": {
+                "test": [
+                    "php src/php/test.php"
+                ]
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "description": "Self-hosted URL shortener on Cloudflare Workers with deterministic codes and multi-key auth",
+            "support": {
+                "source": "https://github.com/jethro-chms/jethro-url-shortener/tree/v0.3.0",
+                "issues": "https://github.com/jethro-chms/jethro-url-shortener/issues"
+            },
+            "time": "2026-11-17T22:36:32+00:00"
+        },
+        {
+            "name": "jethro/jethro-utils",
+            "version": "v1.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/jethro-chms/jethro-utils.git",
+                "reference": "e30eb66dc9c3499d3607001387e8143743b3fc21"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/jethro-chms/jethro-utils/zipball/e30eb66dc9c3499d3607001387e8143743b3fc21",
+                "reference": "e30eb66dc9c3499d3607001387e8143743b3fc21",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2"
+            },
+            "type": "library",
+            "autoload": {
+                "classmap": [
+                    "src/Result.php"
+                ]
+            },
+            "scripts": {
+                "test": [
+                    "php tests/run.php"
+                ]
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "description": "Small helpers shared by Jethro and its packages: the \\Result type.",
+            "support": {
+                "source": "https://github.com/jethro-chms/jethro-utils/tree/v1.0.0",
+                "issues": "https://github.com/jethro-chms/jethro-utils/issues"
+            },
+            "time": "2026-10-30T23:36:53+00:00"
         },
         {
             "name": "laminas/laminas-escaper",
@@ -543,8 +663,7 @@
                 "issues": "https://github.com/php-fig/container/issues",
                 "source": "https://github.com/php-fig/container/tree/2.0.2"
             },
-            "time": "2021-11-05T16:47:00+00:00",
-            "published-time": "2021-11-05T16:53:27+00:00"
+            "time": "2021-11-05T16:47:00+00:00"
         },
         {
             "name": "psr/event-dispatcher",
@@ -594,8 +713,7 @@
                 "issues": "https://github.com/php-fig/event-dispatcher/issues",
                 "source": "https://github.com/php-fig/event-dispatcher/tree/1.0.0"
             },
-            "time": "2019-01-08T18:20:26+00:00",
-            "published-time": "2019-03-25T15:31:44+00:00"
+            "time": "2019-01-08T18:20:26+00:00"
         },
         {
             "name": "psr/log",
@@ -645,8 +763,7 @@
             "support": {
                 "source": "https://github.com/php-fig/log/tree/3.0.2"
             },
-            "time": "2024-09-11T13:17:53+00:00",
-            "published-time": "2024-09-11T13:21:14+00:00"
+            "time": "2024-09-11T13:17:53+00:00"
         },
         {
             "name": "swiftmailer/swiftmailer",
@@ -776,8 +893,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-16T14:15:10+00:00",
-            "published-time": "2026-11-04T11:25:34+00:00"
+            "time": "2026-09-16T14:15:10+00:00"
         },
         {
             "name": "symfony/event-dispatcher",
@@ -862,8 +978,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-08-21T17:40:08+00:00",
-            "published-time": "2026-08-22T13:44:01+00:00"
+            "time": "2026-08-21T17:40:08+00:00"
         },
         {
             "name": "symfony/event-dispatcher-contracts",
@@ -943,8 +1058,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-16T14:15:10+00:00",
-            "published-time": "2026-11-04T11:25:36+00:00"
+            "time": "2026-09-16T14:15:10+00:00"
         },
         {
             "name": "symfony/mailer",
@@ -1029,8 +1143,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-15T18:49:26+00:00",
-            "published-time": "2026-12-16T08:30:38+00:00"
+            "time": "2026-12-15T18:49:26+00:00"
         },
         {
             "name": "symfony/mime",
@@ -1119,8 +1232,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-16T07:05:10+00:00",
-            "published-time": "2026-12-16T08:30:26+00:00"
+            "time": "2026-12-16T07:05:10+00:00"
         },
         {
             "name": "symfony/polyfill-intl-idn",
@@ -1207,8 +1319,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-23T14:40:04+00:00",
-            "published-time": "2026-09-30T10:23:39+00:00"
+            "time": "2026-09-23T14:40:04+00:00"
         },
         {
             "name": "symfony/polyfill-intl-normalizer",
@@ -1293,8 +1404,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-23T22:02:09+00:00",
-            "published-time": "2026-09-30T10:23:47+00:00"
+            "time": "2026-09-23T22:02:09+00:00"
         },
         {
             "name": "symfony/polyfill-mbstring",
@@ -1379,8 +1489,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-12-05T12:29:41+00:00",
-            "published-time": "2026-12-05T15:40:28+00:00"
+            "time": "2026-12-05T12:29:41+00:00"
         },
         {
             "name": "symfony/service-contracts",
@@ -1467,11 +1576,54 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-10-20T17:38:25+00:00",
-            "published-time": "2026-11-04T11:25:33+00:00"
+            "time": "2026-10-20T17:38:25+00:00"
         }
     ],
-    "packages-dev": [],
+    "packages-dev": [
+        {
+            "name": "jethro/smsmockserver",
+            "version": "v1.0.2",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/jethro-chms/smsmockserver.git",
+                "reference": "873a9c6d777f5e197da0117ed5cf35db07f3035a"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/jethro-chms/smsmockserver/zipball/873a9c6d777f5e197da0117ed5cf35db07f3035a",
+                "reference": "873a9c6d777f5e197da0117ed5cf35db07f3035a",
+                "shasum": ""
+            },
+            "require": {
+                "ext-curl": "*",
+                "ext-pdo_mysql": "*",
+                "php": ">=8.2"
+            },
+            "type": "project",
+            "autoload": {
+                "psr-4": {
+                    "SmsMockServer\\": "src/"
+                }
+            },
+            "scripts": {
+                "start": [
+                    "php -S 127.0.0.1:${SMSMOCK_PORT:-8083} -t webroot webroot/index.php"
+                ],
+                "test": [
+                    "php tests/run.php"
+                ]
+            },
+            "license": [
+                "Apache-2.0"
+            ],
+            "description": "Mock Cellcast, 5CentSMS v5 and MobileMessage APIs for functional tests",
+            "support": {
+                "source": "https://github.com/jethro-chms/smsmockserver/tree/v1.0.2",
+                "issues": "https://github.com/jethro-chms/smsmockserver/issues"
+            },
+            "time": "2026-11-20T10:07:30+00:00"
+        }
+    ],
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
@@ -1484,5 +1636,5 @@
     "platform-overrides": {
         "php": "8.2.0"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }
