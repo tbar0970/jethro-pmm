@@ -12,6 +12,7 @@
 #   devbox.d/bin/jethro_release 2.40-$(date +%Y%m%d) \
 #     --allow-untagged                                        test build with a dated version
 #   devbox.d/bin/jethro_release --with-dev                    include require-dev packages (smsmockserver)
+#   devbox.d/bin/jethro_release --help                        show this help
 #
 # Steps:
 #   1. refuse a DEV version, and require the commit to be a tag matching the
@@ -36,6 +37,11 @@ version="${version%-DEV}"
 allow_untagged=false
 with_dev=false
 
+# Print the header comment (from "Build a ..." to the first blank line) as help.
+usage() {
+	sed -n '3,/^$/ s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"
+}
+
 # First positional argument overrides $JETHRO_VERSION.
 if [[ $# -gt 0 && "$1" != -* ]]; then
 	version="$1"
@@ -44,6 +50,10 @@ fi
 
 while (($#)); do
 	case "$1" in
+		-h|--help)
+			usage
+			exit 0
+			;;
 		--allow-untagged)
 			allow_untagged=true
 			;;
