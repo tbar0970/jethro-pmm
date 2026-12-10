@@ -148,7 +148,7 @@ processes:
         condition: process_completed_successfully
     command: |
       set -eu
-      devbox.d/bin/jethro_load_demodata jethro_functest
+      devbox.d/bin/jethro_load_demodata --require-older jethro_functest
       devbox.d/bin/mariadb_recreate_db jethro_functest_walkthrough jethro_functest_smsmockserver
     on_exit:
       command: |
