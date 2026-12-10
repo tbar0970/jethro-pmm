@@ -107,7 +107,7 @@ processes:
         fi
     command: |
       set -eu
-      export NGINX_WEB_ROOT="${NGINX_WEB_ROOT/web/functest_jethro_server}"
+      export NGINX_WEB_ROOT="${NGINX_WEB_ROOT%/*}/functest_jethro_server"
       export NGINX_WEB_PORT=${FUNCTEST_WEB_PORT}
       envsubst $(awk 'BEGIN {for (k in ENVIRON) {printf "$"k","}}') < $NGINX_CONFDIR/nginx.template > $NGINX_CONFDIR/nginx-functest.conf
       # Own pid file: the devbox nginx plugin's instance uses the same -p prefix
@@ -118,8 +118,6 @@ processes:
       mariadb:
         condition: process_healthy
       functest_databases_setup:
-        condition: process_completed_successfully
-      composer_install:
         condition: process_completed_successfully
     availability:
       restart: on_failure
@@ -146,9 +144,11 @@ processes:
     depends_on: 
       mariadb:
         condition: process_healthy
+      composer_install:
+        condition: process_completed_successfully
     command: |
       set -eu
-      devbox.d/bin/jethro_load_demodata jethro_functest
+      devbox.d/bin/jethro_load_demodata --require-older jethro_functest
       devbox.d/bin/mariadb_recreate_db jethro_functest_walkthrough jethro_functest_smsmockserver
     on_exit:
       command: |
