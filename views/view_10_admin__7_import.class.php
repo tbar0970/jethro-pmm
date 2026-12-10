@@ -368,9 +368,10 @@ class View_Admin__Import extends View
 						<td class="nowrap"><?php echo ents(array_get($familydata, 'home_tel')); ?></td>
 						<td class="nowrap">
 							<?php
+							$state = array_get($familydata, 'address_state', ADDRESS_STATE_DEFAULT);
 							if (!empty($familydata['address_street'])) {
 								echo nl2br(ents($familydata['address_street']));
-								echo '<br />'.$familydata['address_suburb'].' '.$familydata['address_state'].' '.$familydata['address_postcode'];
+								echo '<br />'.$familydata['address_suburb'].' '.$state.' '.$familydata['address_postcode'];
 							}
 							?>
 						</td>
