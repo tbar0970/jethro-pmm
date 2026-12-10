@@ -41,6 +41,7 @@ const sidebars: SidebarsConfig = {
       link: { type: 'doc', id: 'user-manual/getting-started' },
       items: [
         'user-manual/getting-started',
+        'user-manual/search',
       ],
     },
   ],
