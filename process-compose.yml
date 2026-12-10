@@ -119,8 +119,6 @@ processes:
         condition: process_healthy
       functest_databases_setup:
         condition: process_completed_successfully
-      composer_install:
-        condition: process_completed_successfully
     availability:
       restart: on_failure
       # FYI: A transient server stall can burn all 5 restarts and leave port
@@ -146,6 +144,8 @@ processes:
     depends_on: 
       mariadb:
         condition: process_healthy
+      composer_install:
+        condition: process_completed_successfully
     command: |
       set -eu
       devbox.d/bin/jethro_load_demodata jethro_functest

@@ -39,6 +39,9 @@ timestamped message body — see `sms-send-single.spec.ts`) rather than
 asserting "the most recent X", since other scenarios' tests may run
 concurrently (`fullyParallel: true`, 4 workers).
 
+Database setup waits for Composer to finish successfully because the PHP
+schema upgrades load `vendor/autoload.php`.
+
 The same service recreates two more empty databases:
 `jethro_functest_walkthrough` (the setup-wizard test starts from nothing) and
 `jethro_functest_smsmockserver`, the database backing the mock SMS server
