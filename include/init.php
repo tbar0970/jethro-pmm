@@ -21,6 +21,27 @@ spl_autoload_register(function ($class_name) {
 	error_reporting($old_er);
 });
 
+// If vendor/ deps are missing, fail in a clear way (503 for web, stderr on CLI)
+$composerAutoload = dirname(__DIR__).'/vendor/autoload.php';
+if (!file_exists($composerAutoload)) {
+	$msg = 'This Jethro installation is missing its dependencies: ' . dirname(__DIR__) . '/vendor/autoload.php was not found. Run `composer install` in ' . dirname(__DIR__) . ' (the Jethro checkout; each workspace needs its own vendor/ directory).';
+	error_log('JETHRO: ' . $msg);
+	if (PHP_SAPI === 'cli') {
+		fwrite(STDERR, $msg . "\n");
+	} else {
+		http_response_code(503);
+		header('Content-Type: text/html; charset=UTF-8');
+		header('Retry-After: 300');
+		echo '<!DOCTYPE html><html lang="en"><head><title>Jethro &mdash; dependencies not installed</title></head>'
+			. '<body><h1>Jethro &mdash; dependencies not installed</h1>'
+			. '<p>This Jethro installation is missing its <code>vendor/</code> directory, so it cannot serve requests.</p>'
+			. '<p>To fix: run <code>composer install</code> in <code>' . htmlspecialchars(dirname(__DIR__), ENT_QUOTES) . '</code>, then reload this page.</p>'
+			. '</body></html>';
+	}
+	exit(1);
+}
+require_once $composerAutoload;
+
 // set error level such that we cope with PHP versions before and after 5.3 when E_DEPRECATED was introduced.
 $error_level = defined('E_DEPRECATED') ? (E_ALL & ~constant('E_DEPRECATED') /*& ~constant('E_STRICT')*/) : E_ALL;
 error_reporting($error_level);

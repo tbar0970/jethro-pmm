@@ -27,17 +27,19 @@ it's addressed at.
 
 Starts one nginx (from `devbox.d/nginx/nginx.template`) + the normal shared
 PHP-FPM pool, rooted at `devbox.d/functest_jethro_server` instead of the
-regular dev webroot (`devbox.d/web`). Listens on `FUNCTEST_WEB_PORT`. The init hook
+regular dev webroot (`devbox.d/demo`). Listens on `FUNCTEST_WEB_PORT`. The init hook
 preserves a literal port or resolves `_default_` to a per-checkout port in 10000–29999.
 See `docs/docs/developer/reference/JETHRO_UTILS.md`. Depends on `functest_databases_setup`, which runs
-`jethro_load_demodata jethro_functest` — recreating the `jethro_functest`
-database and filling it with the demo data dump, the 2.40+ upgrade
-scripts and the fake SMS history (`tests/functional/testdata/fakesmses.sql.gz`)
-— **all scenarios share this one database**, so
+`jethro_load_demodata --require-older jethro_functest` — recreating the
+`jethro_functest` database and filling it with the newest compatible demo dump
+and any pending schema upgrades. **All scenarios share this one database**, so
 specs must scope assertions to data unique to their own run (e.g. a
 timestamped message body — see `sms-send-single.spec.ts`) rather than
 asserting "the most recent X", since other scenarios' tests may run
 concurrently (`fullyParallel: true`, 4 workers).
+
+Database setup waits for Composer to finish successfully because the PHP
+schema upgrades load `vendor/autoload.php`.
 
 The same service recreates two more empty databases:
 `jethro_functest_walkthrough` (the setup-wizard test starts from nothing) and
@@ -54,6 +56,23 @@ previous run's `Ready`, so it polls `devbox services ls` (which prints to
 stderr). Edits to the job's `command:` in `process-compose.yml` only take
 effect after `devbox services stop && devbox services up -b`: a process
 restart reuses the configuration process-compose loaded at startup.
+
+#### Demo-data fixtures
+
+In `tests/functional/testdata/demodata-X.Y.sql.gz`, `X.Y` is the last fully
+applied schema upgrade in the dump. Demo loading picks the newest fixture at
+or below the checkout's `X.Y` (ignoring patch and build suffix). Functional
+tests require a strictly older fixture to exercise schema upgrades. For
+example, on 2.40 both use a 2.39 fixture when no 2.40 fixture is present.
+Charset-specific dumps are only for their dedicated upgrade scenarios.
+Without an eligible fixture, the loader stops without recreating the database.
+
+The loader runs upgrades after the fixture's baseline through the checkout's
+series, running SQL before post-upgrade PHP within each series.
+
+To refresh from the published demo dump, run
+`tests/functional/testdata/import_demodata.sh SCHEMA_BASELINE`.
+Pass the last fully applied schema upgrade in the dump, not your checkout version.
 
 ### 2. `devbox.d/functest_jethro_server/` — the test webroot
 
@@ -180,7 +199,7 @@ Two sides:
   over the pipe (proper envelope, Bcc handling, failure reporting). No
   `sendmail_path` ini override is needed: the transport is chosen in PHP, so only
   the command path and the socket path have to be right. The dev instance's conf
-  (`devbox.d/web/conf.php`) does the same, unguarded: there is no fallback to a
+  (`devbox.d/demo/conf.php`) does the same, unguarded: there is no fallback to a
   real sendmail, so mail fails if MailPit's socket is unavailable. Scope note:
   functests target
   what Jethro puts in the pipe — the rendered message and envelope handed to
