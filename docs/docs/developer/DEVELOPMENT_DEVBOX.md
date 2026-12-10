@@ -112,7 +112,7 @@ that directory is added to your `$PATH` in a devbox shell:
 
  - `mariadb_ensure_db DB...` — create the database(s) if absent, granting access to the `jethro` user
  - `mariadb_recreate_db DB...` — drop and recreate the database(s), empty (**destroys data**)
- - `jethro_load_demodata DB [SYSTEM_NAME]` — recreate `DB` and fill it with the demo/functional-test data
+ - `jethro_load_demodata DB [SYSTEM_NAME]` — recreate `DB` using the [newest compatible demo fixture](DEVELOPMENT_FUNCTESTS.md#demo-data-fixtures)
  - `mariadb_dump_db DB [AS_NAME]` — dump a database to stdout, normalized for reloading elsewhere
  - `mariadb_as_root` — a `mariadb` client connected as root over the unix socket
 
