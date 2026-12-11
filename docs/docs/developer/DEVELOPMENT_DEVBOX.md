@@ -29,7 +29,7 @@ This will:
 
  - download the full `devbox` binary if you don't already have it (`./devbox` is a stub [^devbox] ).
  - download binaries for php, nginx and mariadb. This will take a few minutes the first time.
- - install Jethro's PHP dependencies (the `vendor/` directory) with Composer. Composer is bundled in the devbox environment (via the php package), so no separate install is needed.
+ - install Jethro's PHP dependencies (the `vendor/` directory) with Composer. Composer is bundled in the devbox environment (via the php package), so no separate install is needed. This includes the dev-only SMS mock server (`jethro/smsmockserver`), linked into the tree as `smsmockserver/` → `vendor/jethro/smsmockserver`.
  - launch a MariaDB database and Nginx web server in the background (`-b`).
  - create a `jethro` database in the Devbox MariaDB
 
@@ -112,7 +112,7 @@ that directory is added to your `$PATH` in a devbox shell:
 
  - `mariadb_ensure_db DB...` — create the database(s) if absent, granting access to the `jethro` user
  - `mariadb_recreate_db DB...` — drop and recreate the database(s), empty (**destroys data**)
- - `jethro_load_demodata DB [SYSTEM_NAME]` — recreate `DB` and fill it with the demo/functional-test data
+ - `jethro_load_demodata DB [SYSTEM_NAME]` — recreate `DB` using the [newest compatible demo fixture](DEVELOPMENT_FUNCTESTS.md#demo-data-fixtures)
  - `mariadb_dump_db DB [AS_NAME]` — dump a database to stdout, normalized for reloading elsewhere
  - `mariadb_as_root` — a `mariadb` client connected as root over the unix socket
 
