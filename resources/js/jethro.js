@@ -732,7 +732,7 @@ JethroGroupChooser.groupTrees = {};
 JethroGroupChooser.onPageLoad = function() {
 	$('div.group-chooser-multi').each(JethroGroupChooser.initMultiChooser);
 
-	$('select.group-chooser, div.group-chooser-multi').mousedown(function(event) {
+	$(document).on('mousedown', 'select.group-chooser, div.group-chooser-multi', function(event) {
 		event.stopPropagation();
 		event.preventDefault();
 		var treeContainer = JethroGroupChooser.getTreeContainer(this);
@@ -824,6 +824,7 @@ JethroGroupChooser.getTreeContainer = function(selectBox)
 			showChildrenOnSearch: true,
 			showExpandCollapseAllButtons: true,
 			onSelectionChange: (selectedNodesData) => {
+				const previousValue = selectBox.value;
 				if (selectedNodesData.length > 0) {
 					ourOptionElt.value = selectedNodesData[0].id;
 					ourOptionElt.innerText = selectedNodesData[0].name;
@@ -831,8 +832,12 @@ JethroGroupChooser.getTreeContainer = function(selectBox)
 					ourOptionElt.value = '';
 					ourOptionElt.innerText = '---';
 				}
-				ourOptionElt.parentNode.selectedIndex = 0;
+				selectBox.selectedIndex = 0;
 				treeContainer.hide();
+				if (selectBox.value !== previousValue) {
+					$(selectBox).removeClass('active');
+					selectBox.dispatchEvent(new Event('change', { bubbles: true }));
+				}
 			}
 		});
 		if (selectBox.tagName == 'SELECT') {

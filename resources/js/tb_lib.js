@@ -288,7 +288,8 @@ $(document).ready(function() {
 		} else {
 			this.checked = (hidden.value == 1);
 		}
-	}).change(function() {
+	});
+	$(document).on('change', '.toggle-next-hidden', function() {
 		var hidden = $(this).next('input[type="hidden"]').get(0);
 		hidden.value = this.checked ? "1" : "0";
 	});
@@ -721,12 +722,39 @@ TBLib.handleMedNewWinLinkClick = function()
 
 TBLib.setupExpandableTable = function(table)
 {
+	if (table.dataset.expandOnChange) {
+		TBLib.setupExpandableSelection(table);
+		return;
+	}
 	TBLib.expandTable(table);
 	$(table).find('.compulsory').removeClass('compulsory');
 }
 
+/** @see docs/docs/developer/reference/action-plan-group-rows.md */
+TBLib.setupExpandableSelection = function(table)
+{
+	const selector = table.dataset.expandOnChange;
+	const body = table.tBodies[0];
+	const blankRow = body.lastElementChild.cloneNode(true);
+	// Inline data scripts in the source row have already run.
+	blankRow.querySelectorAll('script').forEach(script => script.remove());
+	const blankValue = blankRow.querySelector(selector)?.value;
+	const isBlank = control => !control?.value || control.value === blankValue;
+	$(table).data('expandable-selection', { blankRow, selector, isBlank });
+	$(table).on('change', selector, function() {
+		if (this.closest('tr') === body.lastElementChild && !isBlank(this)) {
+			TBLib.expandTable(table);
+		}
+	});
+}
+
 TBLib.expandTable = function(table)
 {
+	const selection = $(table).data('expandable-selection');
+	if (selection) {
+		$(table)[0].tBodies[0].appendChild(selection.blankRow.cloneNode(true));
+		return;
+	}
 	var rows = $(table).find('tbody:first > tr');
 	var index = rows.length - 1;
 	var originalRow = rows[index];
