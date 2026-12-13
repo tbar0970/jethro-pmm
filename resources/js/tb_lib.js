@@ -1,4 +1,8 @@
-var TBLib = {};
+var TBLib = {
+	activeRowSelector: 'tr:not([hidden]):not(.expandable-row-deleted)',
+	rowDeletionState: new WeakMap(),
+	newRows: new WeakSet(),
+};
 
 
 /***********************************
@@ -111,8 +115,35 @@ $(document).ready(function() {
 			self.location.href = $(this).find('a.take-parent-click').attr('href');
 		});
 
-	// A table that expands as you fill in the input boxes
-	$('table.expandable').each(function() { TBLib.setupExpandableTable(this) });
+	$('table.deletable').each(function() { TBLib.setupDeletableTable(this); });
+	// Initialize inner tables first so their row controls are copied with the outer row.
+	$('table.expandable').get().reverse().forEach(TBLib.setupExpandableTable);
+	// A row that is blank once set up, like one the browser creates, holds nothing to keep until Save.
+	$('table.deletable > tbody > tr').each(function() {
+		const row = $(this);
+		if (!row.children('.expandable-delete-cell').children('input.delete-row[name]').length && TBLib.allInputsEmpty(row)) {
+			TBLib.newRows.add(this);
+		}
+	});
+	$(document).on('click focusin', 'table.expandable input, table.expandable select, table.expandable textarea', TBLib.handleTableExpansion);
+	$(document).on('input change', 'table.expandable.deletable tr', function(event) {
+		if (event.target.closest('tr') === this && !event.target.classList.contains('delete-row')) {
+			TBLib.updateDeleteCheckbox($(this));
+		}
+	});
+	$(document).on('change', 'table.deletable input.delete-row', function() {
+		const table = this.closest('table');
+		TBLib.toggleRowDeletion.call(this);
+		// Page scripts that read the rows (e.g. roster clash detection) recompute on this event.
+		table.dispatchEvent(new Event('expandable-rowschange', { bubbles: true }));
+	});
+	$(document).on('click', 'table.deletable tr.expandable-row-deleted', function(event) {
+		if (event.target.closest('input.delete-row')) return;
+		const checkbox = this.querySelector(':scope > .expandable-delete-cell > input.delete-row');
+		if (checkbox.disabled) return; // A marked parent row has disabled this nested row.
+		event.stopPropagation();
+		checkbox.click();
+	});
 
 	// Ability to enable/disable the children of a related element
 	// using data-toggle="enable" and data-target="selector of what to enable/disable"
@@ -134,16 +165,6 @@ $(document).ready(function() {
 		}
 
 	}).change();
-
-	$('[data-toggle=strikethrough]').change(function() {
-		var target;
-		if ($(this).attr('data-target') == 'row') {
-			target = $(this).parents('tr:first').find('*');
-		} else {
-			target = $($(this).attr('data-target'));
-		}
-		target.css('text-decoration', this.checked ? 'line-through' : 'none');
-	});
 
 	/**
 	 * <select data-toggle="visible" data-target="row .option" data-match-attr="data-mytype"> ...
@@ -239,13 +260,18 @@ $(document).ready(function() {
 	});
 
 	// Buttons to modify rows in a table
-	$('.delete-row').click(function() { $(this).parents('tr:first').remove();});
-	$('.move-row-up').click(function() { $(this).parents('tr:first').prev('tr:first').before($(this).parents('tr:first')); });
-	$('.move-row-down').click(function() { $(this).parents('tr:first').next('tr:first').after($(this).parents('tr:first')); });
+	$('.move-row-up').click(function() {
+		var row = $(this).closest('tr');
+		var previous = row.prevAll(TBLib.activeRowSelector).first();
+		previous.before(row);
+	});
+	$('.move-row-down').click(function() {
+		var row = $(this).closest('tr');
+		var next = row.nextAll(TBLib.activeRowSelector).first();
+		next.after(row);
+	});
 	$('.insert-row-below').click(function() {
-		var myClone = $(this).parents('tr:first').clone(true);
-		$(this).parents('tr:first').after(myClone);
-		myClone.find('input, select, textarea').val('');
+		TBLib.expandTable(this.closest('table'), this.closest('tr'));
 	});
 
 	// Add a confirmation based on the title of the clicked element
@@ -726,6 +752,12 @@ TBLib.setupExpandableTable = function(table)
 		TBLib.setupExpandableSelection(table);
 		return;
 	}
+	var rows = $(table).find('tbody:first > tr');
+	if (!rows.length) return;
+
+	$(table).data('expandable-next-index', rows.length);
+	rows.each(function(index) { $(this).data('expandable-index', index); });
+
 	TBLib.expandTable(table);
 	$(table).find('.compulsory').removeClass('compulsory');
 }
@@ -741,24 +773,146 @@ TBLib.setupExpandableSelection = function(table)
 	const blankValue = blankRow.querySelector(selector)?.value;
 	const isBlank = control => !control?.value || control.value === blankValue;
 	$(table).data('expandable-selection', { blankRow, selector, isBlank });
+	$(body.rows).each(function() { TBLib.updateDeleteCheckbox($(this)); });
 	$(table).on('change', selector, function() {
-		if (this.closest('tr') === body.lastElementChild && !isBlank(this)) {
+		if (this.closest('tr') === $(body).children(TBLib.activeRowSelector).last()[0] && !isBlank(this)) {
 			TBLib.expandTable(table);
 		}
 	});
 }
 
-TBLib.expandTable = function(table)
+/** @see docs/docs/developer/reference/expandable-forms.md */
+TBLib.setupDeletableTable = function(table)
 {
-	const selection = $(table).data('expandable-selection');
+	$(table).find('tbody:first > tr').each(function() {
+		var row = $(this);
+		var cell = row.children('.expandable-delete-cell');
+		if (!cell.length) cell = $('<td class="expandable-delete-cell"></td>').appendTo(row);
+		cell.children('input[type=checkbox]').addClass('delete-row').attr('aria-label', 'Delete row');
+		TBLib.updateDeleteCheckbox(row);
+	});
+}
+
+/**
+ * In a keyed deletable table the × removes a row, so a key select with a value hides its blank
+ * option rather than offering a second way to blank the row.
+ * @see docs/docs/developer/reference/expandable-forms.md
+ */
+TBLib.updateBlankChoices = function(row)
+{
+	const table = row.closest('table');
+	const key = table.attr('data-expandable-key');
+	if (!key || !table.is('.expandable.deletable')) return;
+	row.find(key).filter('select').each(function() {
+		const blank = [...this.options].find(option => option.value === '');
+		if (blank) blank.hidden = blank.disabled = this.value !== '';
+	});
+}
+
+TBLib.updateDeleteCheckbox = function(row)
+{
+	TBLib.updateBlankChoices(row);
+	const cell = row.children('.expandable-delete-cell');
+	if (!cell.length || row.hasClass('expandable-row-deleted')) return;
+	const checkbox = cell.children('input.delete-row');
+	const protectedRow = cell.is('[data-expandable-delete-protected]');
+	// A saved record with a named delete flag is not a blank entry.
+	if (!protectedRow && !checkbox.attr('name') && row.closest('table').hasClass('expandable')
+			&& TBLib.allInputsEmpty(row)) {
+		if (checkbox[0] === document.activeElement) {
+			row[0].tabIndex = -1;
+			row[0].focus();
+		}
+		checkbox.remove();
+	} else if (!checkbox.length) {
+		const remove = $('<input type="checkbox" class="delete-row" aria-label="Delete row" title="Delete row">');
+		if (protectedRow) {
+			remove.prop('disabled', true).attr('title', 'This row cannot be deleted');
+		}
+		cell.append(remove);
+	}
+}
+
+TBLib.toggleRowDeletion = function()
+{
+	const row = this.closest('tr');
+	const table = row.closest('table');
+	const expandable = table.classList.contains('expandable');
+	const jqRow = $(row);
+	const next = jqRow.nextAll(TBLib.activeRowSelector).first();
+	const previous = jqRow.prevAll(TBLib.activeRowSelector).first();
+
+	if (this.checked) {
+		// Make the replacement while the last row is still available to clone.
+		if (expandable && !next.length && (!previous.length || !TBLib.allInputsEmpty(previous))) {
+			TBLib.expandTable(table);
+		}
+		if (TBLib.newRows.has(row)) {
+			TBLib.removeNewRow(row);
+			return;
+		}
+		const controls = [...row.querySelectorAll('input:enabled, select:enabled, textarea:enabled, button:enabled')]
+			.filter(control => control !== this);
+		const inactive = [];
+		// Keep the cells hit-testable so a click anywhere in the inactive row can undo.
+		for (const cell of row.cells) {
+			for (const element of cell.children) {
+				if (element === this || element.inert) continue;
+				element.inert = true;
+				inactive.push(element);
+			}
+		}
+		for (const control of controls) control.disabled = true;
+		TBLib.rowDeletionState.set(row, { controls, inactive });
+		row.classList.add('expandable-row-deleted');
+	} else {
+		const { controls, inactive } = TBLib.rowDeletionState.get(row);
+		for (const control of controls) control.disabled = false;
+		for (const element of inactive) element.inert = false;
+		TBLib.rowDeletionState.delete(row);
+		row.classList.remove('expandable-row-deleted');
+		if (expandable && !next.length && !TBLib.allInputsEmpty(jqRow)) TBLib.expandTable(table);
+		TBLib.updateDeleteCheckbox(jqRow);
+	}
+}
+
+/**
+ * Remove a row that held no data from the server, moving focus to a neighbouring delete checkbox.
+ * @see docs/docs/developer/reference/expandable-forms.md
+ */
+TBLib.removeNewRow = function(row)
+{
+	const jqRow = $(row);
+	const table = row.closest('table');
+	const target = [jqRow.nextAll(TBLib.activeRowSelector).first(), jqRow.prevAll(TBLib.activeRowSelector).first()]
+		.map(other => other.children('.expandable-delete-cell').children('input.delete-row:enabled')[0])
+		.find(Boolean);
+	jqRow.remove();
+	if (target) {
+		target.focus();
+	} else {
+		// Focusing a field could expand the table, so keep focus on the table itself.
+		table.tabIndex = -1;
+		table.focus();
+	}
+}
+
+TBLib.expandTable = function(table, insertAfter)
+{
+	var jqTable = $(table);
+	const selection = jqTable.data('expandable-selection');
 	if (selection) {
-		$(table)[0].tBodies[0].appendChild(selection.blankRow.cloneNode(true));
+		TBLib.insertExpandableRow(jqTable, $(selection.blankRow.cloneNode(true)), insertAfter);
 		return;
 	}
-	var rows = $(table).find('tbody:first > tr');
-	var index = rows.length - 1;
-	var originalRow = rows[index];
-	var newRow = $(originalRow).clone(true,true);
+	var rows = jqTable.find('tbody:first').children(TBLib.activeRowSelector);
+	var originalRow = $(insertAfter || rows.get(rows.length - 1));
+	var index = originalRow.data('expandable-index');
+	// A row's index is not its current position after removal or reordering.
+	var nextIndex = jqTable.data('expandable-next-index');
+	jqTable.data('expandable-next-index', nextIndex + 1);
+	var newRow = originalRow.clone(true, true).data('expandable-index', nextIndex);
+	newRow.find('tr.expandable-row-deleted, input.delete-row[name]').remove();
 	var newRowInputs = newRow.find('input, textarea, select');
 	var incrementNames = !$(table).hasClass('no-name-increment');
 	newRowInputs.each(function() {
@@ -778,43 +932,51 @@ TBLib.expandTable = function(table)
 		}
 		if ($(this).hasClass('bubble-option-classes')) this.change();
 		if (incrementNames) {
-			this.name = this.name.replace('_'+index+'_', '_'+rows.length+'_');
+			this.name = this.name.replace('_'+index+'_', '_'+nextIndex+'_');
 		}
-		if (this.name == 'index[]') this.value = rows.length; // so that after re-ordering, the order can be detected server-side
-		if (((this.type == 'radio') || (this.type == 'checkbox')) && (this.value == index)) this.value = rows.length;
+		if (/(?:^index|_ranking)\[\]$/.test(this.name)) this.value = nextIndex; // Identify the row even after reordering.
+		if (this.type == 'radio' && this.value == index) this.value = nextIndex;
 	});
-	$(table).find('tbody:first').append(newRow);
-	$(table).find('input, select, textarea').click(TBLib.handleTableExpansion).focus(TBLib.handleTableExpansion);
+	TBLib.insertExpandableRow(jqTable, newRow, insertAfter);
+}
+
+TBLib.insertExpandableRow = function(table, row, insertAfter)
+{
+	// Delete controls and protection belong to the source record, not the new entry.
+	row.find('input.delete-row').remove();
+	row.find('[data-expandable-delete-protected]').removeAttr('data-expandable-delete-protected');
+	if (insertAfter) $(insertAfter).after(row);
+	else table.find('tbody:first').append(row);
+	row.find('tr').addBack().each(function() {
+		TBLib.newRows.add(this);
+		TBLib.updateDeleteCheckbox($(this));
+	});
 }
 
 TBLib.handleTableExpansion = function()
 {
-	var table = $(this).parents('table.expandable:first');
-	var lastRow = table.find('tbody:first > tr:last');
-	if ((this.tagName == 'INPUT') || (this.tagName == 'SELECT')) {
-		var inLastRow = false;
-		var t = this;
-		lastRow.find('input, select').each(function() {
-			if (this == t) {
-				inLastRow = true;
-				return;
-			}
-		});
-		if (inLastRow) {
-			// we are in the last row.  Expand now if we are the only empty row.
-			if (!TBLib.allInputsEmpty(lastRow.prev())) {
-				TBLib.expandTable(table);
-			}
-		}
+	if (this.classList.contains('delete-row') || this.closest('.expandable-row-deleted')) return;
+	var table = $(this).closest('table.expandable');
+	if (table.data('expandable-selection')) return;
+	var lastRow = table.find('tbody:first').children(TBLib.activeRowSelector).last();
+	if (!lastRow.length) return;
+	var enteringLastRow = (this.tagName == 'INPUT' || this.tagName == 'SELECT') && lastRow.get(0).contains(this);
+	var previous = enteringLastRow && lastRow.prevAll(TBLib.activeRowSelector).first();
+	if (!TBLib.allInputsEmpty(lastRow) || (previous && previous.length && !TBLib.allInputsEmpty(previous))) {
+		TBLib.expandTable(table.get(0));
 	}
-	if (!TBLib.allInputsEmpty(lastRow)) TBLib.expandTable(table);
 }
 
 
 TBLib.allInputsEmpty = function(JQElt)
 {
+	const table = JQElt.closest('table.expandable');
+	const selection = table.data('expandable-selection');
+	if (selection) return selection.isBlank(JQElt.find(selection.selector)[0]);
+	const key = table.attr('data-expandable-key');
+	if (key) return JQElt.find(key).toArray().every(control => control.value.trim() === '');
 	var res = true;
-	var x = JQElt.find('input, textarea');
+	var x = JQElt.find('input, textarea').not('.expandable-row-deleted *');
 	x.each(function() {
 		if (0 == $(this).parents('.preserve-value').length) {
 			if ((this.type != 'checkbox') && (this.type != 'radio') && (this.type != 'hidden') && (this.value != '')) {
@@ -823,7 +985,7 @@ TBLib.allInputsEmpty = function(JQElt)
 			}
 		}
 	}).end();
-	var y = JQElt.find('select');
+	var y = JQElt.find('select').not('.expandable-row-deleted *');
 	y.each(function() {
 		if ((this.value != '') && (0 == $(this).parents('td.preserve-value').length)) {
 			for (var j=0; j < this.options.length; j++) {
@@ -901,7 +1063,7 @@ TBLib.handleFormSubmit = function()
 		}
 	}
 	var ok = true;
-	$('.compulsory.multi-select').each(function() {
+	$('.compulsory.multi-select').not('.expandable-row-deleted *').each(function() {
 		if ($(this).find('input:checked').length==0) {
 			TBLib.markErroredInput(this, 'This field is required');
 			ok = false;
@@ -911,13 +1073,13 @@ TBLib.handleFormSubmit = function()
 	if (!ok) return false;
 
 	// Check phone numbers are OK
-	$(this).find('input.phone-number').each(function() {
+	$(this).find('input.phone-number:enabled').each(function() {
 		ok = TBLib.validatePhoneNumberInput.apply(this);
 		return ok;
 	});
 	if (!ok) return false;
 
-	$(this).find('input[type=password]').each(function() {
+	$(this).find('input[type=password]:enabled').each(function() {
 		if (this.name.substr(-1) == '1' && this.value != '') {
 			var other = $('input[name='+this.name.substring(0,this.name.length-1)+'2]');
 			if (other.length == 1) {
@@ -949,19 +1111,19 @@ TBLib.handleFormSubmit = function()
 	if (!ok) return false;
 
 	// Check regexps
-	$(this).find('input[regex]').each(function () {
+	$(this).find('input[regex]:enabled').each(function () {
 		ok = TBLib.validateRegexInput.apply(this);
 		return ok;
 	});
 	if (!ok) return false;
 
-	$(this).find('input.bible-ref').each(function() {
+	$(this).find('input.bible-ref:enabled').each(function() {
 		ok = TBLib.validateBibleRefInput.apply(this);
 		return ok;
 	});
 	if (!ok) return false;
 
-	$(this).find('input.day-box').each(function() {
+	$(this).find('input.day-box:enabled').each(function() {
 		ok = TBLib.validateDayBoxInput.apply(this); // validates value is an int, 1-31, or blank.
 		if (ok && (this.value == '') && $(this).siblings('select').val() != '') {
 			var req = $(this).siblings('.optional-year').length ? 'day and month' : 'day, month and year';
@@ -972,7 +1134,7 @@ TBLib.handleFormSubmit = function()
 	});
 	if (!ok) return false;
 
-	$(this).find('input.year-box').each(function() {
+	$(this).find('input.year-box:enabled').each(function() {
 		ok = TBLib.validateYearBoxInput.apply(this);
 		if (ok) {
 			var myDayBox = $(this).siblings('.day-box');
@@ -988,7 +1150,7 @@ TBLib.handleFormSubmit = function()
 	// For situations where there's a table column containing checkboxes and the user must tick at least one of them.
 	// Mark up each cell as follows.
 	// <td class="required-checkbox-col" data-error-message="You must select at least one XYZ">
-	var rcc = $(this).find('td.required-checkbox-col');
+	var rcc = $(this).find('td.required-checkbox-col').not('.expandable-row-deleted *');
 	if (rcc.length) {
 		var checkedBoxes = rcc.find('input[type=checkbox]:checked');
 		if (!checkedBoxes.length) {
@@ -1011,7 +1173,7 @@ TBLib.handleFormSubmit = function()
 		var fieldkey = $(this).data("noduplicates-fieldkey");
 		// Loop through the rows, and break if we see the same label twice
 		labelids = {};
-		$(this).find("tr").each(function () {
+		$(this).children(TBLib.activeRowSelector).each(function () {
 			// each tr will have '$fieldkey_1_id' and '$fieldkey_1_label'
 			var idField = $(this).find(`td input[name^="${fieldkey}_"][name$="_id"]`);
 			var labelField = $(this).find(`td input[name^="${fieldkey}_"][name$="_label"]`);

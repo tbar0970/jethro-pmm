@@ -536,10 +536,10 @@ class Person_Query extends DB_Object
 
 		<h3 id="showme">For each person found, show me...</h3>
 		<?php
-		$show_fields = array_get($params, 'show_fields', Array());
+		$show_fields = array_get($params, 'show_fields', Array()) ?: Array('');
 		?>
 
-		<table class="table-condensed expandable indent-left">
+		<table class="table-condensed expandable deletable indent-left" data-expandable-key="select">
 		<?php
 		foreach ($show_fields as $chosen_field) {
 			?>
@@ -601,10 +601,9 @@ class Person_Query extends DB_Object
 					print_widget('show_fields[]', Array('options' => $options, 'type' => 'select', 'disabled_prefix' => '--'), $chosen_field);
 					?>
 				</td>
-				<td class="nowrap">
+				<td class="nowrap expandable-delete-cell">
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_up_thin_black.png" class="icon move-row-up" title="Move this item up" />
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_down_thin_black.png" class="icon move-row-down" title="Move this item down" />
-					<img src="<?php echo BASE_URL; ?>/resources/img/cross_red.png" class="icon delete-row" title="Delete this item" />
 				</td>
 			</tr>
 			<?php
@@ -940,7 +939,7 @@ class Person_Query extends DB_Object
 		$params['attendance_weeks'] = array_get($_POST, 'attendance_weeks');
 
 		// SHOW FIELDS
-		$params['show_fields'] = array_unique(array_remove_empties($_POST['show_fields']));
+		$params['show_fields'] = array_unique(array_remove_empties(array_get($_POST, 'show_fields', Array())));
 
 		// GROUP BY
 		$params['group_by'] = $_POST['group_by'];

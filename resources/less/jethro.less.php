@@ -1814,6 +1814,10 @@ table.service-details td, td.service-details {
 	padding-left: 5px !important;
 	width: 12ex;
 }
+#body table.service-details td.bible-options input.delete-row {
+	/* The schedule column has a fixed width; a full-size × would squeeze the reference. */
+	width: 1rem;
+}
 #body table.service-details td.format input {
 	width: 24.5ex; /* NB */
 }
@@ -2120,6 +2124,62 @@ div.multi-select:focus, div.radio-button-group:focus {
   -moz-box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(82,168,236,.6);
   box-shadow: inset 0 1px 1px rgba(0,0,0,.075), 0 0 8px rgba(82,168,236,.6);
  }
+
+/* No percentage width: in an auto-width table that would stretch the table to fit it. */
+.expandable-delete-cell:not(.expandable-delete-cell-inline) {
+	white-space: nowrap;
+}
+.deletable input.delete-row {
+	appearance: none;
+	position: relative;
+	background: none;
+	border: 0;
+	width: 2.25rem;
+	height: 2rem;
+	margin: 0;
+	vertical-align: middle;
+	cursor: pointer;
+}
+.action-plan table.deletable.valign-middle > tbody > tr > .expandable-delete-cell > input.delete-row {
+	/* Match the bottom margin of the group and membership-status selectors. */
+	margin-bottom: @baseLineHeight / 2;
+}
+.deletable input.delete-row::before {
+	content: "";
+	position: absolute;
+	inset: 0;
+	background: url(../img/cross_red.png) no-repeat center;
+	pointer-events: none;
+}
+.deletable input.delete-row:focus-visible {
+	outline: 2px solid currentColor;
+}
+.deletable input.delete-row:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+tr.expandable-row-deleted > td {
+	cursor: pointer;
+}
+tr.expandable-row-deleted > td:not(.expandable-delete-cell),
+tr.expandable-row-deleted > .expandable-delete-cell > [inert],
+.deletable input.delete-row:checked::before {
+	opacity: 0.55;
+}
+@media (pointer: coarse) {
+	.deletable input.delete-row {
+		width: 3rem;
+		height: 3rem;
+	}
+}
+@media (forced-colors: active) {
+	.deletable input.delete-row {
+		appearance: auto;
+	}
+	.deletable input.delete-row::before {
+		content: none;
+	}
+}
 
 /******** CHOOSER *************/
 

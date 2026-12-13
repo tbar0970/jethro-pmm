@@ -40,6 +40,7 @@ export default defineConfig({
     // standard demo database.
     { name: "import", testMatch: ["import/import.spec.ts", "import/import-cli.spec.ts"] },
     { name: "action-plans", testMatch: ["action-plans/group-rows.spec.ts"] },
+    { name: "deletable-rows", testMatch: ["deletable-rows/deletable-rows.spec.ts"] },
     {
       // Members-area regressions (#1173, #1433) and the post-login redirect.
       // The members area lives at /members/ under the shared functest webroot

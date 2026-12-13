@@ -1041,7 +1041,10 @@ class Person extends DB_Object
 				<?php
 				foreach ($customFields as $fieldid => $fieldDetails) {
 					$dummyField->populate($fieldid, $fieldDetails);
-					$tableClass = $fieldDetails['allow_multiple'] ? 'expandable no-name-increment' : '';
+					$repeatable = $fieldDetails['allow_multiple'];
+					$tableClass = $repeatable ? 'expandable deletable no-name-increment' : '';
+					// The × removes a value, so a multi-value dropdown needs no blank choice.
+					$tableKey = ($repeatable && $fieldDetails['type'] == 'select') ? ' data-expandable-key="select"' : '';
 					$values = isset($this->_custom_values[$fieldid]) ? $this->_custom_values[$fieldid] : Array('');
 
 					if ($fieldDetails['divider_before']) echo '<hr />';
@@ -1058,11 +1061,11 @@ class Person extends DB_Object
 
 						<label class="control-label" for="custom_<?php echo $fieldid; ?>"><?php echo ents($fieldDetails['name']); ?></label>
 						<div class="controls">
-							<table class="<?php echo $tableClass; ?>">
+							<table class="<?php echo $tableClass; ?>"<?php echo $tableKey; ?>>
 							<?php
 							foreach ($values as $value) {
 								?>
-								<tr><td>
+								<tr><td<?php if ($repeatable) echo ' class="expandable-delete-cell expandable-delete-cell-inline"'; ?>>
 									<?php
 									$dummyField->printWidget($value);
 									?>

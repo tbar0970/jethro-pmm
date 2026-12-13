@@ -17,16 +17,13 @@ class View_Families__Add extends View
 
 		if (array_get($_REQUEST, 'new_family_submitted')) {
 
-			// some initial checks
-			$i = 0;
-			$found_member = FALSE;
-			while (isset($_POST['members_'.$i.'_first_name'])) {
-				if (!empty($_POST['members_'.$i.'_first_name'])) {
-					$found_member = TRUE;
+			$memberPrefixes = Array();
+			foreach ($_POST as $field => $value) {
+				if (!empty($value) && preg_match('/^members_(\d+)_first_name$/D', (string)$field, $matches)) {
+					$memberPrefixes[] = 'members_'.$matches[1].'_';
 				}
-				$i++;
 			}
-			if (!$found_member) {
+			if (!$memberPrefixes) {
 				add_message(_('New family must have at least one member'), 'failure');
 				return FALSE;
 			}
@@ -44,28 +41,23 @@ class View_Families__Add extends View
 			$success = $this->_family->create();
 
 			if ($success) {
-				// Add members
-				$i = 0;
 				$members = Array();
 				$GLOBALS['system']->includeDBClass('person');
-				while (isset($_POST['members_'.$i.'_first_name'])) {
-					if (!empty($_POST['members_'.$i.'_first_name'])) {
-						$member = new Person();
-						$member->setValue('familyid', $this->_family->id);
-						$member->processForm('members_'.$i.'_');
-						if (!$member->create()) {
-							$success = FALSE;
-							break;
-						}
-						if (!empty($_POST['members_'.$i.'_groupid'])) {
-							$group = $GLOBALS['system']->getDBObject('person_group', (int)$_POST['members_'.$i.'_groupid']);
-							if ($group) {
-								$group->addMember($member->id, array_get($_POST, 'members_'.$i.'_membership_statusid'));
-							}
-						}
-						$members[] =& $member;
+				foreach ($memberPrefixes as $prefix) {
+					$member = new Person();
+					$member->setValue('familyid', $this->_family->id);
+					$member->processForm($prefix);
+					if (!$member->create()) {
+						$success = FALSE;
+						break;
 					}
-					$i++;
+					if (!empty($_POST[$prefix.'groupid'])) {
+						$group = $GLOBALS['system']->getDBObject('person_group', (int)$_POST[$prefix.'groupid']);
+						if ($group) {
+							$group->addMember($member->id, array_get($_POST, $prefix.'membership_statusid'));
+						}
+					}
+					$members[] = $member;
 				}
 			}
 
@@ -184,7 +176,8 @@ class View_Families__Add extends View
 
 			<div>
 			<h3><?php echo _('Family Members');?></h3>
-			<table class="expandable">
+			<?php /* Default gender and age bracket do not make a member row an entry. */ ?>
+			<table class="expandable deletable" data-expandable-key="input[name$='_first_name']">
 			<?php
 			include_once 'include/size_detector.class.php';
 			$group_options = $GLOBALS['system']->getDBObjectData('person_group', Array('!show_add_family' => 'no', 'is_archived' => 0), 'AND');

@@ -580,7 +580,7 @@ class Installer
 
 			<h3>Congregations</h3>
 			<p>Please enter the names of the congregations in your church.  These can be edited later under Admin &gt; Congregations.</p>
-			<table class="expandable">
+			<table class="expandable deletable">
 				<tr>
 					<td>
 						<input type="text" name="congregation_name[]" />

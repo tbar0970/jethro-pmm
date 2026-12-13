@@ -394,7 +394,7 @@ class View_Admin__System_Configuration extends View {
 				if ($multi) {
 					if (count($value) == 0) $value = Array('');
 					?>
-					<table class="expandable">
+					<table class="expandable deletable">
 					<?php
 					foreach ($value as $v) {
 						?>
@@ -448,11 +448,186 @@ class View_Admin__System_Configuration extends View {
 		}
 	}
 
+	/**
+	 * Save a repeatable option editor: update or create posted rows in `{$prefix}_ranking[]` order,
+	 * then delete the IDs in `{$prefix}_delete[]` unless they are in use or the last option.
+	 * Deleted options' dependants are moved to the resulting default.
+	 *
+	 * @param string $table Option table, e.g. 'age_bracket'.
+	 * @param string $prefix Form field prefix, e.g. 'age_bracket'.
+	 * @param callable(int, string, int): (int|string|null) $saveRow Saves one row given its ID (0 for new),
+	 *        row field prefix and rank; returns the saved ID or null if nothing was saved.
+	 * @param string|null $dependentTable Table whose $dependentField references deleted options.
+	 * @param string|null $dependentField Column in $dependentTable to reassign.
+	 * @return void
+	 * @see docs/docs/developer/reference/expandable-forms.md
+	 */
+	private function processOptionRows($table, $prefix, callable $saveRow, $dependentTable = null, $dependentField = null)
+	{
+		$db = $GLOBALS['db'];
+		$isPersonStatus = ($table === 'person_status');
+		$select = 'SELECT id, label, is_default'.($isPersonStatus ? ', is_archived, active' : '')
+			.' FROM '.$table.' ORDER BY `rank`, id';
+		$db->beginTransaction();
+		try {
+			// Serialize edits so two submissions cannot each delete the other's last option.
+			$before = $db->queryAll($select.' FOR UPDATE', null, null, true);
+			$deletions = [];
+			foreach ((array)($_POST[$prefix.'_delete'] ?? []) as $id) {
+				if ((is_string($id) || is_int($id)) && isset($before[$id])) $deletions[$id] = true;
+			}
+			$defaultRank = filter_var($_POST[$prefix.'_default_rank'] ?? null, FILTER_VALIDATE_INT);
+			$preferredDefault = null;
+			$rank = -1;
+			foreach ((array)($_POST[$prefix.'_ranking'] ?? []) as $index) {
+				$rank++;
+				$index = filter_var($index, FILTER_VALIDATE_INT);
+				if ($index === false || $index < 0) continue;
+				$row = $prefix.'_'.$index.'_';
+				if (!is_string($_POST[$row.'label'] ?? null)) continue;
+				$postedId = $_POST[$row.'id'] ?? '';
+				$id = ($postedId === '') ? 0 : filter_var($postedId, FILTER_VALIDATE_INT);
+				if ($id === false || ($id && (!isset($before[$id]) || isset($deletions[$id])))) continue;
+				$savedId = $saveRow($id, $row, $rank);
+				if ($savedId && $defaultRank === $index) $preferredDefault = (int)$savedId;
+			}
+
+			$options = $db->queryAll($select, null, null, true);
+			if ($isPersonStatus) {
+				if ($deletions) {
+					$idSet = implode(',', array_keys($deletions));
+					foreach ($db->queryCol('SELECT DISTINCT status FROM _person WHERE status IN ('.$idSet.')') as $id) {
+						unset($deletions[$id]);
+						add_message("The person status '".$options[$id]['label']."' was not deleted because it is in use", 'error');
+					}
+				}
+				if (!$this->retainPersonStatusFlag($options, $before, $deletions, 'is_archived', 'a status for archived persons')
+					|| !$this->retainPersonStatusFlag($options, $before, $deletions, 'active', 'an active person status')) {
+					return;
+				}
+			}
+
+			$retained = array_diff_key($options, $deletions);
+			if (!$retained && $options) {
+				$id = $this->pickOptionDefault($options, null);
+				unset($deletions[$id]);
+				$retained[$id] = $options[$id];
+				add_message('The last option could not be deleted: '.$options[$id]['label'], 'error');
+			}
+			if ($isPersonStatus) {
+				// New people can only be assigned an active status in the person form.
+				$retained = array_filter($retained, static function ($option) { return $option['active']; });
+			}
+			if ($retained) {
+				$default = $this->pickOptionDefault($retained, $preferredDefault);
+				$db->query('UPDATE '.$table.' SET is_default = (id = '.$default.')'
+					.' WHERE NOT (is_default <=> (id = '.$default.'))');
+				if ($deletions) {
+					$idSet = implode(',', array_keys($deletions));
+					if ($dependentTable !== null) {
+						$db->query('UPDATE '.$dependentTable.' SET '.$dependentField.' = '.$default
+							.' WHERE '.$dependentField.' IN ('.$idSet.')');
+					}
+					$db->query('DELETE FROM '.$table.' WHERE id IN ('.$idSet.')');
+				}
+			}
+			$db->commit();
+		} finally {
+			if ($db->inTransaction()) $db->rollBack();
+		}
+	}
+
+	/**
+	 * @param array<int|string, array<string, mixed>> $options Options keyed by ID, with 'is_default'.
+	 * @param int|null $preferred ID to use if it is among $options.
+	 * @return int The preferred ID, else the current default, else the first option.
+	 */
+	private function pickOptionDefault(array $options, $preferred)
+	{
+		if ($preferred !== null && isset($options[$preferred])) return (int)$preferred;
+		foreach ($options as $id => $option) {
+			if ($option['is_default']) return (int)$id;
+		}
+		return (int)array_key_first($options);
+	}
+
+	/**
+	 * Keep at least one person status with $flag set, cancelling a deletion or restoring the flag if needed.
+	 *
+	 * @param array<int|string, array<string, mixed>> $options Current statuses keyed by ID; updated if a flag is restored.
+	 * @param array<int|string, array<string, mixed>> $before Statuses before this submission, keyed by ID.
+	 * @param array<int|string, true> $deletions IDs to delete; a cancelled deletion is removed.
+	 * @param string $flag 'is_archived' or 'active'.
+	 * @param string $requirement User-facing description of the required status.
+	 * @return bool False if no status can carry the flag and nothing should be saved.
+	 */
+	private function retainPersonStatusFlag(array &$options, array $before, array &$deletions, $flag, $requirement)
+	{
+		$replacement = null;
+		foreach ($options as $id => $option) {
+			if (!$option[$flag]) continue;
+			if (!isset($deletions[$id])) return true;
+			$replacement ??= $id;
+		}
+		if ($replacement !== null) {
+			unset($deletions[$replacement]);
+			add_message("The person status '".$options[$replacement]['label']."' was not deleted because you must have ".$requirement, 'error');
+			return true;
+		}
+		// The previous flag may have been unticked without saving a replacement.
+		foreach ($before as $id => $option) {
+			if (!$option[$flag]) continue;
+			$GLOBALS['db']->query('UPDATE person_status SET '.$flag.' = 1 WHERE id = '.(int)$id);
+			$options[$id][$flag] = 1;
+			add_message("The person status '".$options[$id]['label']."' must remain marked because you must have ".$requirement, 'error');
+			return true;
+		}
+		add_message('Person status changes were not saved because you must have '.$requirement, 'error');
+		return false;
+	}
+
+	/**
+	 * Save one submitted option row through its DB_Object, refusing blank new rows and duplicate labels.
+	 *
+	 * @param DB_Object $option Empty instance of the option class.
+	 * @param int $id Existing option ID, or 0 for a new row.
+	 * @param string $row Row field prefix, e.g. 'age_bracket_3_'.
+	 * @param int $rank Position among the submitted rows.
+	 * @param list<string> $editableFields Fields read from the row; unchecked checkboxes become 0.
+	 * @return int|null The saved option ID, or null if nothing was saved.
+	 */
+	private function saveModelOption(DB_Object $option, $id, $row, $rank, array $editableFields)
+	{
+		if ($id) $option->load($id);
+		$originalLabel = $option->getValue('label');
+		$option->acquireLock();
+		try {
+			foreach ($editableFields as $field) {
+				if ($field !== 'label') $option->setValue($field, 0);
+			}
+			$option->processForm($row, $editableFields);
+			$option->setValue('rank', $rank);
+			$label = $option->getValue('label');
+			if (!$id && $label === '') return null;
+			if (!$id || $label !== $originalLabel) {
+				$table = strtolower(get_class($option));
+				$db = $GLOBALS['db'];
+				if ($db->queryOne('SELECT 1 FROM '.$table.' WHERE label = '.$db->quote($label).' AND id != '.$id)) {
+					add_message("Did not save ".str_replace('_', ' ', $table)." '".$label."' because there is already one with that name", 'warning');
+					return null;
+				}
+			}
+			return ($id ? $option->save() : $option->create()) ? $option->id : null;
+		} finally {
+			if ($id) $option->releaseLock();
+		}
+	}
+
 	private function printGroupMembershipStatusOptions()
 	{
 		?>
 		<input type="hidden" name="group_membership_statuses_submitted" value="1" />
-		<table class="table table-condensed expandable table-bordered table-auto-width">
+		<table class="table table-condensed expandable deletable table-bordered table-auto-width">
 			<thead>
 				<tr>
 					<th>ID</th>
@@ -486,11 +661,11 @@ class View_Admin__System_Configuration extends View {
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_up_thin_black.png" class="icon move-row-up" title="Move this role up" />
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_down_thin_black.png" class="icon move-row-down" title="Move this role down" />
 				</td>
-				<td>
+				<td class="expandable-delete-cell"<?php if ($id && count($options) <= 2) echo ' data-expandable-delete-protected'; ?>>
 					<?php
-					if ($id && (count($options) > 2)) {
+					if ($id && count($options) > 2) {
 						?>
-						<input type="checkbox" name="membership_status_delete[]" data-toggle="strikethrough" data-target="row" value="<?php echo $id; ?>" />
+						<input type="checkbox" name="membership_status_delete[]" value="<?php echo $id; ?>" aria-label="Delete <?php echo ents($label); ?>" />
 						<?php
 					}
 					?>
@@ -507,73 +682,30 @@ class View_Admin__System_Configuration extends View {
 
 	private function processGroupMembershipStatusOptions()
 	{
-		$db = $GLOBALS['db'];
-		if (!empty($_POST['group_membership_statuses_submitted'])) {
-			$i = 0;
-			$saved_default = false;
-			$rankMap = $_REQUEST['membership_status_ranking'];
-			foreach ($rankMap as $k => $v) {
-				if ($v == '') $rankMap[$k] = max($rankMap)+1;
+		if (empty($_POST['group_membership_statuses_submitted'])) return;
+		$this->processOptionRows('person_group_membership_status', 'membership_status', static function ($id, $row, $rank) {
+			$db = $GLOBALS['db'];
+			$label = $_POST[$row.'label'];
+			if (!$id && $label === '') return null;
+			$quotedLabel = $db->quote($label);
+			if ($db->queryOne('SELECT 1 FROM person_group_membership_status WHERE label = '.$quotedLabel.' AND id != '.$id)) {
+				add_message("Did not save group membership status option '".$label."' because there is already another option with that name", 'warning');
+				return null;
 			}
-			$ranks = array_flip($rankMap);
-
-			while (isset($_POST['membership_status_'.$i.'_label'])) {
-				$sql = null;
-				$is_default = (int)($_POST['membership_status_default_rank'] == $i);
-				if (empty($_POST['membership_status_'.$i.'_id'])) {
-					if (!empty($_POST['membership_status_'.$i.'_label'])) {
-						$label = $_POST['membership_status_'.$i.'_label'];
-						$dupes = $db->queryRow('SELECT 1 FROM person_group_membership_status WHERE label = '.$db->quote($label));
-						if ($dupes) {
-							add_message("Did not save new group membership status option '".$label."' because there is already a group membership status option with that name", "warning");
-						} else {
-							$sql = 'INSERT INTO person_group_membership_status (label, `rank`, is_default)
-									VALUES ('.$db->quote($label).', '.(int)$ranks[$i].','.$is_default.')';
-						}
-					}
-				} else if (!in_array($_POST['membership_status_'.$i.'_id'], array_get($_POST, 'membership_status_delete', Array()))) {
-					$label = $_POST['membership_status_'.$i.'_label'];
-					$id = (int)$_POST['membership_status_'.$i.'_id'];
-					$dupes = $db->queryRow('SELECT 1 FROM person_group_membership_status WHERE label = '.$db->quote($label).' AND id != '.$id);
-					if ($dupes) {
-						add_message("Did not update group membership status option '".$label."' because there is already another group membership status option with that name", "warning");
-					} else {
-						$sql = 'UPDATE person_group_membership_status
-								SET label = '.$db->quote($label).',
-								is_default = '.$is_default.',
-								`rank` = '.(int)$ranks[$i].'
-								WHERE id = '.$id;
-					}
-				}
-				if ($sql) {
-					$res = $db->query($sql);
-					if ($is_default) $saved_default = true;
-				}
-				$i++;
+			if ($id) {
+				$db->query('UPDATE person_group_membership_status SET label = '.$quotedLabel.', `rank` = '.$rank.' WHERE id = '.$id);
+				return $id;
 			}
-			if (!$saved_default) {
-				$db->query('UPDATE person_group_membership_status SET is_default = 1 ORDER BY label LIMIT 1');
-			}
-			if (!empty($_POST['membership_status_delete'])) {
-				$idSet = implode(',', array_map(Array($db, 'quote'), $_POST['membership_status_delete']));
-				// Reset any records using this status to the default status
-				$sql = 'UPDATE person_group_membership
-						SET membership_status = (SELECT id FROM person_group_membership_status WHERE is_default = 1 AND id NOT IN ('.$idSet.'))
-						WHERE membership_status IN ('.$idSet.')';
-				$res = $db->query($sql);
-				
-				$sql = 'DELETE FROM person_group_membership_status
-						WHERE id IN ('.$idSet.')';
-				$res = $db->query($sql);
-			}
-		}
+			$db->query('INSERT INTO person_group_membership_status (label, `rank`) VALUES ('.$quotedLabel.', '.$rank.')');
+			return $db->lastInsertId();
+		}, 'person_group_membership', 'membership_status');
 	}
-	
+
 	private function printAgeBracketOptions()
 	{
 		?>
 		<input type="hidden" name="age_brackets_submitted" value="1" />
-		<table class="table table-condensed expandable table-bordered table-auto-width">
+		<table class="table table-condensed expandable deletable table-bordered table-auto-width">
 			<thead>
 				<tr>
 					<th>ID</th>
@@ -611,11 +743,11 @@ class View_Admin__System_Configuration extends View {
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_up_thin_black.png" class="icon move-row-up" title="Move this role up" />
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_down_thin_black.png" class="icon move-row-down" title="Move this role down" />
 				</td>
-				<td>
+				<td class="expandable-delete-cell"<?php if ($id && count($options) <= 2) echo ' data-expandable-delete-protected'; ?>>
 					<?php
-					if ($id && (count($options) > 2)) {
+					if ($id && count($options) > 2) {
 						?>
-						<input type="checkbox" name="age_bracket_delete[]" data-toggle="strikethrough" data-target="row" value="<?php echo $id; ?>" />
+						<input type="checkbox" name="age_bracket_delete[]" value="<?php echo $id; ?>" aria-label="Delete <?php echo ents($details['label']); ?>" />
 						<?php
 					}
 					?>
@@ -634,65 +766,17 @@ class View_Admin__System_Configuration extends View {
 
 	private function processAgeBracketOptions()
 	{
-		$db = $GLOBALS['db'];
-		if (!empty($_POST['age_brackets_submitted'])) {
-
-			$i = 0;
-			$saved_default = false;
-			$rankMap = $_REQUEST['age_bracket_ranking'];
-			foreach ($rankMap as $k => $v) {
-				if ($v == '') $rankMap[$k] = max($rankMap)+1;
-			}
-			$ranks = array_flip($rankMap);
-			while (isset($_POST['age_bracket_'.$i.'_label'])) {
-				$sql = null;
-				$ab = new Age_Bracket();
-				if (!empty($_POST['age_bracket_'.$i.'_id'])) {
-					$ab->load((int)$_POST['age_bracket_'.$i.'_id']);
-				}
-				$ab->acquireLock();
-				$ab->setValue('is_adult', 0); // The form field will set this back to true if appropriate.
-				$ab->processForm('age_bracket_'.$i.'_');
-				$ab->setValue('rank', $ranks[$i]);
-				$is_default = (int)(array_get($_POST, 'age_bracket_default_rank', -1) == $i);
-				if ($is_default) $saved_default = true;
-				$ab->setValue('is_default', $is_default);
-				if ($ab->id) {
-					$ab->save();
-				} else if ($ab->getValue('label')) {
-					$dupes = $GLOBALS['system']->getDBObjectData('age_bracket', Array('label' => $ab->getValue('label')), 'AND', '', TRUE);
-					if ($dupes) {
-						add_message("Did not save new age bracket '".$ab->getValue('label')."' because there is already an age bracket with that name", "warning");
-					} else {
-						$ab->create();
-					}
-				}
-				$ab->releaseLock();
-				$i++;
-			}
-			if (!$saved_default) {
-				$db->query('UPDATE age_bracket SET is_default = 1 ORDER BY `rank` LIMIT 1');
-			}
-			if (!empty($_POST['age_bracket_delete'])) {
-				$idSet = implode(',', array_map(Array($db, 'quote'), $_POST['age_bracket_delete']));
-				// Reset any persons using this age bracket to the default status
-				$sql = 'UPDATE person
-						SET age_bracketid = (SELECT id FROM age_bracket WHERE is_default = 1 AND id NOT IN ('.$idSet.'))
-						WHERE age_bracketid IN ('.$idSet.')';
-				$res = $db->query($sql);
-				$sql = 'DELETE FROM age_bracket
-						WHERE id IN ('.$idSet.')';
-				$res = $db->query($sql);
-			}
-		}
-
+		if (empty($_POST['age_brackets_submitted'])) return;
+		$this->processOptionRows('age_bracket', 'age_bracket', function ($id, $row, $rank) {
+			return $this->saveModelOption(new Age_Bracket(), $id, $row, $rank, ['label', 'is_adult']);
+		}, '_person', 'age_bracketid');
 	}
 
 	private function printPersonStatusOptions()
 	{
 		?>
 		<input type="hidden" name="person_status_submitted" value="1" />
-		<table class="table table-condensed expandable table-bordered table-auto-width">
+		<table class="table table-condensed expandable deletable table-bordered table-auto-width">
 			<thead>
 				<tr>
 					<th>ID</th>
@@ -707,7 +791,7 @@ class View_Admin__System_Configuration extends View {
 			</thead>
 			<tbody class="required-noduplicates" data-noduplicates-fieldkey="pstatus">
 		<?php
-		$usage_counts = Person::getStatusStats();
+		$used = array_fill_keys($GLOBALS['db']->queryCol('SELECT DISTINCT status FROM _person'), true);
 		$options = $GLOBALS['system']->getDBObjectData('person_status', Array(), 'OR', 'rank');
 		$options[''] = Array('label' => '', 'is_default' => FALSE, 'is_archived' => FALSE, 'require_congregation' => TRUE, 'active' => 1);
 		$i = 0;
@@ -716,6 +800,7 @@ class View_Admin__System_Configuration extends View {
 			$ab->populate($id, $details);
 			$ab->acquireLock();
 			$class = (!$details['active'] ? 'class="archived"' : '');
+			$protected = $id && (count($options) <= 2 || isset($used[$id]));
 			?>
 			<tr <?php echo $class; ?>>
 				<td>
@@ -736,11 +821,11 @@ class View_Admin__System_Configuration extends View {
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_up_thin_black.png" class="icon move-row-up" title="Move this role up" />
 					<img src="<?php echo BASE_URL; ?>/resources/img/arrow_down_thin_black.png" class="icon move-row-down" title="Move this role down" />
 				</td>
-				<td>
+				<td class="expandable-delete-cell"<?php if ($protected) echo ' data-expandable-delete-protected'; ?>>
 					<?php
-					if ($id && (count($options) > 2) && empty($usage_counts[$details['label']])) {
+					if ($id && !$protected) {
 						?>
-						<input type="checkbox" name="pstatus_delete[]" data-toggle="strikethrough" data-target="row" value="<?php echo $id; ?>" />
+						<input type="checkbox" name="pstatus_delete[]" value="<?php echo $id; ?>" aria-label="Delete <?php echo ents($details['label']); ?>" />
 						<?php
 					}
 					?>
@@ -770,72 +855,13 @@ class View_Admin__System_Configuration extends View {
 
 	private function processPersonStatusOptions()
 	{
-		$db = $GLOBALS['db'];
-		if (!empty($_POST['person_status_submitted'])) {
-
-			$i = 0;
-			$saved_default = false;
-			$got_an_archived = false;
-			$rankMap = $_REQUEST['pstatus_ranking'];
-			foreach ($rankMap as $k => $v) {
-				if ($v == '') $rankMap[$k] = max($rankMap)+1;
-			}
-			$ranks = array_flip($rankMap);
-
-			$to_delete = Array();
-			if (!empty($_POST['pstatus_delete'])) {
-				foreach ($_POST['pstatus_delete'] as $id) {
-					if (!empty($id)) $to_delete[] = $id;
-				}
-			}
-
-			while (isset($_POST['pstatus_'.$i.'_label'])) {
-				$sql = null;
-				$ab = new Person_Status();
-				if (!empty($_POST['pstatus_'.$i.'_id'])) {
-					$ab->load((int)$_POST['pstatus_'.$i.'_id']);
-				}
-				$ab->acquireLock();
-				$ab->setValue('require_congregation', 0); // The form field will set this back to true if appropriate.
-				$ab->setValue('is_archived', 0); // The form field will set this back to true if appropriate.
-				$ab->setValue('is_default', 0); // The form field will set this back to true if appropriate.
-				$ab->setValue('active', 0); // The form field will set this back to true if appropriate.
-				$ab->processForm('pstatus_'.$i.'_');
-				$ab->setValue('rank', $ranks[$i]);
-				$is_default = (int)(array_get($_POST, 'pstatus_default_rank', -1) == $i);
-				if ($is_default && !in_array($ab->id, $to_delete)) $saved_default = true;
-				$ab->setValue('is_default', $is_default);
-				if ($ab->id) {
-					$ab->save();
-				} else if ($ab->getValue('label')) {
-					$dupes = $GLOBALS['system']->getDBObjectData('person_status', Array('label' => $ab->getValue('label')), 'AND', '', TRUE);
-					if ($dupes) {
-						add_message("Did not save new person_status '".$ab->getValue('label')."' because there is already a person status with that name", "warning");
-					} else {
-						$ab->create();
-					}
-				}
-				$ab->releaseLock();
-				if ($ab->getValue('is_archived') && !in_array($ab->id, $to_delete)) $got_an_archived = TRUE;
-				$i++;
-			}
-			if (!$saved_default) {
-				$db->query('UPDATE person_status SET is_default = 1 ORDER BY `rank` LIMIT 1');
-			}
-			foreach ($to_delete as $id) {
-				// The interface should have prevented attempts to delete an in-use status.
-				// So we'll just rely on the foriegn key to catch anything dodgy here.
-				$s = new Person_Status($id);
-				if (!$got_an_archived && ($s->getValue('is_archived'))) {
-					add_message("The person status '".$s->getValue('label')."' was not deleted, because you must have at least one status for archived persons", "error");
-					continue;
-				}
-				$s->delete();
-			}
-		}
-
+		if (empty($_POST['person_status_submitted'])) return;
+		$this->processOptionRows('person_status', 'pstatus', function ($id, $row, $rank) {
+			return $this->saveModelOption(new Person_Status(), $id, $row, $rank, ['label', 'require_congregation', 'is_archived', 'active']);
+		});
 	}
-    private function printBibleTranslationPreferredOptions(): void
+
+     private function printBibleTranslationPreferredOptions(): void
     {
 		require_once JETHRO_ROOT.'/include/bibleapi.php';
 		$translations = getBibleTranslations();

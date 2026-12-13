@@ -26,40 +26,42 @@ class View_Admin__Custom_Fields extends View
 			$this->fields[$id] = $x;
 		}
 
-		$i = 0;
-		$ranks = array_flip(array_get($_REQUEST, 'index', Array()));
-		while (array_key_exists('fields_'.$i.'_id', $_REQUEST)) {
+		$submitted = FALSE;
+		foreach ((array)array_get($_REQUEST, 'fields_delete', Array()) as $id) {
+			$id = (int)$id;
+			if (!isset($this->fields[$id])) continue;
+			$this->fields[$id]->delete();
+			unset($this->fields[$id]);
+			$submitted = TRUE;
+		}
+		foreach (array_get($_REQUEST, 'index', Array()) as $rank => $i) {
 			$prefix = 'fields_'.$i.'_';
+			if (!array_key_exists($prefix.'id', $_REQUEST)) continue;
+			$submitted = TRUE;
 			if (empty($_REQUEST[$prefix.'id'])) {
 				if (!empty($_REQUEST[$prefix.'name'])) {
 					// new field
 					$field = new Custom_Field();
 					$field->processForm($prefix);
-					$field->setValue('rank', $ranks[$i]);
+					$field->setValue('rank', $rank);
 					$field->create();
 					$field->acquireLock();
 					$this->fields[$field->id] = $field;
 				}
 			} else {
 				$fieldID = $_REQUEST[$prefix.'id'];
-				// existing field
-				if (!empty($_REQUEST[$prefix.'delete'])) {
-					$this->fields[$fieldID]->delete();
-					unset($this->fields[$fieldID]);
-				} else {
-					$this->fields[$fieldID]->processForm($prefix);
-					$this->fields[$fieldID]->setValue('rank', $ranks[$i]);
-					$this->fields[$fieldID]->save();
-				}
+				if (!isset($this->fields[$fieldID])) continue;
+				$this->fields[$fieldID]->processForm($prefix);
+				$this->fields[$fieldID]->setValue('rank', $rank);
+				$this->fields[$fieldID]->save();
 			}
-			$i++;
 		}
 
+		uasort($this->fields, function($x, $y) {
+			return (int)$x->getValue('rank') <=> (int)$y->getValue('rank');
+		});
 
-
-		uasort($this->fields, function($x,$y) {return ((int)$x->getValue("rank") > (int)$y->getValue("rank")) ? 1 : 0;});
-
-		if ($i > 0) {
+		if ($submitted) {
 			add_message("Custom fields updated", 'success');
 		}
 
@@ -87,7 +89,7 @@ class View_Admin__Custom_Fields extends View
 		$this->fields['_new_'] = $field;
 		?>
 		<form method="post">
-		<table id="custom-fields-editor" class="table table-auto-width expandable valign-top">
+		<table id="custom-fields-editor" class="table table-auto-width expandable deletable valign-top">
 			<thead>
 				<tr>
 					<th>ID</th>
@@ -166,12 +168,11 @@ class View_Admin__Custom_Fields extends View
 						$field->printFieldInterface('params', $prefix);
 						?>
 					</td>
-					<td class="center">
+					<td class="center expandable-delete-cell">
 						<?php
 						if ($field->id) {
 							?>
-							<input type="checkbox" name="<?php echo $prefix; ?>delete" value="1"
-								   data-toggle="strikethrough" data-target="row"
+							<input type="checkbox" name="fields_delete[]" value="<?php echo $field->id; ?>"
 								   title="Click to delete this field" />
 							<?php
 						}

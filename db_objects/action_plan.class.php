@@ -114,7 +114,8 @@ class Action_Plan extends DB_Object
 					<th>Notes</th>
 					<td>
 						<strong>When this plan is executed, add these notes to the person/family:</strong>
-						<table class="expandable">
+						<?php /* Default status and assignee do not make a note row an entry. */ ?>
+						<table class="expandable deletable" data-expandable-key="[name$='_subject'], [name$='_details']">
 						<?php
 						foreach ($notes as $i => $note) {
 							?>
@@ -138,7 +139,7 @@ class Action_Plan extends DB_Object
 					<th>Groups</th>
 					<td>
 						<strong>When this plan is executed, <b>add</b> the persons to these groups:</strong>
-						<table class="expandable valign-middle" data-expand-on-change="select.group-chooser">
+						<table class="expandable deletable valign-middle" data-expand-on-change="select.group-chooser">
 						<?php
 						$groups = array_get($actions, 'groups', Array());
 						$groups[] = 0; // The last row is also the template for subsequent choices.
@@ -366,10 +367,11 @@ class Action_Plan extends DB_Object
 					'dates' => Array(),
 					'attendance' => NULL,
 				   );
-		$i = 0;
-		while ($note = $this->_processNoteForm($i)) {
-			$actions['notes'][] = $note;
-			$i++;
+		foreach (array_keys($_POST) as $field) {
+			if (preg_match('/^note_(\d+)_subject$/D', (string)$field, $matches)
+				&& ($note = $this->_processNoteForm((int)$matches[1]))) {
+				$actions['notes'][] = $note;
+			}
 		}
 		$i = 0;
 		while (isset($_POST['groups'][$i])) {

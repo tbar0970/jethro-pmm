@@ -17,6 +17,7 @@ test("adds consecutive groups and saves each row's own settings", async ({ page 
 
   const groups = page.locator('select[name="groups[]"]');
   const row = (index: number) => groups.nth(index).locator("xpath=ancestor::tr[1]");
+  const remove = (index: number) => row(index).getByRole("checkbox", { name: "Delete row", exact: true });
   const status = (index: number) => row(index).locator('select[name="group_membership_statuses[]"]');
   const attendance = (index: number) => row(index).getByRole("checkbox", { name: /mark as present/ });
   async function pickGroup(index: number, id: string) {
@@ -33,9 +34,12 @@ test("adds consecutive groups and saves each row's own settings", async ({ page 
   await groups.first().click();
   await expect(row(0).locator(".custom-treeview-wrapper")).toBeVisible();
   await expect(groups).toHaveCount(1);
+  await expect(remove(0)).toHaveCount(0);
   await page.locator('input[name="name"]').click();
   await pickGroup(0, firstGroup);
+  await expect(remove(0)).toBeVisible();
   await expect(groups.nth(1)).toHaveValue("0");
+  await expect(remove(1)).toHaveCount(0);
   await expect(status(1)).toHaveValue(defaultStatus);
   await expect(attendance(1)).not.toBeChecked();
 
@@ -62,4 +66,46 @@ test("adds consecutive groups and saves each row's own settings", async ({ page 
   await expect(status(1)).toHaveValue(defaultStatus);
   await expect(attendance(0)).not.toBeChecked();
   await expect(attendance(1)).toBeChecked();
+
+  const save = page.getByRole("button", { name: "Save Action Plan" });
+  const reopen = page.getByRole("row").filter({ hasText: planName }).getByRole("link", { name: "Edit" });
+
+  await status(2).selectOption(otherStatus!);
+  await attendance(2).check();
+  await expect(remove(2)).toHaveCount(0);
+
+  // The page loaded this entry row blank, so a group picked into it goes at once.
+  await pickGroup(2, firstGroup);
+  await expect(groups).toHaveCount(4);
+  await remove(2).click();
+  await expect(groups).toHaveCount(3);
+  await expect(groups.nth(2)).toHaveValue("0");
+
+  await remove(0).check();
+  await expect(groups.first()).toBeDisabled();
+  await expect(status(0)).toBeDisabled();
+  await expect(attendance(0)).toBeDisabled();
+  await remove(0).uncheck();
+  await expect(groups.first()).toHaveValue(firstGroup);
+  await expect(status(0)).toHaveValue(otherStatus!);
+  await expect(attendance(0)).toBeEnabled();
+  await remove(0).check();
+  await save.click();
+  await reopen.click();
+  await expect(groups).toHaveCount(2);
+  await expect(groups.nth(0)).toHaveValue(secondGroup);
+  await expect(status(0)).toHaveValue(defaultStatus);
+  await expect(attendance(0)).toBeChecked();
+
+  await remove(0).check();
+  await expect(groups).toHaveCount(2);
+  await expect(groups.first()).toBeDisabled();
+  await expect(groups.last()).toHaveValue("0");
+  await expect(remove(1)).toHaveCount(0);
+  await save.click();
+  await reopen.click();
+  await expect(groups).toHaveCount(1);
+  await expect(groups.first()).toHaveValue("0");
+  await pickGroup(0, firstGroup);
+  await expect(groups.nth(1)).toHaveValue("0");
 });

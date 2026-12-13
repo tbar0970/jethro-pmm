@@ -56,7 +56,7 @@ class View__Manage_Service_Component_Tags extends View
 		$tags += Array('' => Array('tag' => ''));
 		?>
 		<form method="post">
-		<table class="expandable valign-middle">
+		<table class="expandable deletable valign-middle">
 			<thead>
 			</thead>
 			<tbody>
@@ -69,9 +69,7 @@ class View__Manage_Service_Component_Tags extends View
 					<td>
 						<input name="tagname[<?php echo $id ? $id : '_new_]['; ?>]" value="<?php echo ents($tagdata['tag']); ?>" />
 					</td>
-					<td>
-						<i class="icon-trash clickable delete-row"></i>
-					</td>
+					<td class="expandable-delete-cell"></td>
 				</tr>
 				<?php
 				$i++;

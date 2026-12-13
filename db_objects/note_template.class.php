@@ -94,7 +94,7 @@ class Note_Template extends DB_Object
 			)
 		);
 		?>
-		<table class="table expandable reorderable">
+		<table class="table expandable deletable reorderable">
 			<thead>
 				<tr>
 					<th class="narrow">ID</th>
@@ -108,14 +108,12 @@ class Note_Template extends DB_Object
 
 			<?php
 			$i = 0;
-			$dummyField = new Note_Template_Field();
-
-			// Hack this field because we don't want 'empty' in the dropdown.
-			$dummyField->fields['customfieldid']['allow_empty'] = FALSE;
-
 			$fields += Array(0 => Array());
 			foreach ($fields as $id => $field) {
 				$prefix = 'fields_'.$i.'_';
+				// populate() leaves unspecified values intact; start fresh for the blank row.
+				$dummyField = new Note_Template_Field();
+				$dummyField->fields['customfieldid']['allow_empty'] = FALSE;
 				$dummyField->populate($id, $field);
 				$dummyField->acquireLock();
 				if (!$id) $fieldTypeParams['options'] = Array('' => '--Choose new field type--') + $fieldTypeParams['options'];
@@ -154,11 +152,12 @@ class Note_Template extends DB_Object
 						</div>
 
 					</td>
-					<td>
+					<td class="expandable-delete-cell">
 						<?php
 						if ($id) {
 							?>
-							<input type="checkbox" name="<?php echo $prefix; ?>delete" data-toggle="strikethrough" data-target="row" value="<?php echo $id; ?>" />
+							<input type="checkbox" name="fields_delete[]" value="<?php echo $id; ?>"
+								   title="Click to delete this field" />
 							<?php
 						}
 						?>
@@ -186,15 +185,12 @@ class Note_Template extends DB_Object
 	public function processFieldInterface($fieldname, $prefix='') {
 		switch ($fieldname) {
 			case 'fields':
-				$ranks = array_flip(array_get($_REQUEST, 'index', Array()));
-				$i = 0;
-				while (isset($_REQUEST['fields_'.$i.'_fieldtype'])) {
+				$this->_fields_to_delete = array_map('intval', (array)array_get($_REQUEST, 'fields_delete', Array()));
+				foreach (array_get($_REQUEST, 'index', Array()) as $rank => $i) {
 					$prefix = 'fields_'.$i.'_';
-					if (!empty($_REQUEST[$prefix.'delete'])) {
-						$this->_fields_to_delete[] = $_REQUEST[$prefix.'delete'];
-					} else if (!empty($_REQUEST['fields_'.$i.'_fieldtype'])) {
+					if (!empty($_REQUEST[$prefix.'fieldtype']) && !in_array((int)$_REQUEST[$prefix.'id'], $this->_fields_to_delete, TRUE)) {
 						$fieldObj = new Note_Template_Field($_REQUEST[$prefix.'id']);
-						$fieldObj->setValue('rank', $ranks[$i]);
+						$fieldObj->setValue('rank', $rank);
 						if ($_REQUEST[$prefix.'fieldtype'] == 'custom') {
 							// Set the customfieldid only
 							$fieldObj->processFieldInterface('customfieldid', $prefix);
@@ -207,7 +203,6 @@ class Note_Template extends DB_Object
 							$this->_fields[] = $fieldObj;
 						}
 					}
-					$i++;
 				}
 				break;
 			default:
@@ -252,10 +247,15 @@ class Note_Template extends DB_Object
 	 */
 	private function _saveFields()
 	{
-		$dummy = new Note_Template_Field();
-		foreach ($this->_fields_to_delete as $fieldid) {
-			$dummy->populate($fieldid, Array());
-			$dummy->delete();
+		if ($this->_fields_to_delete) {
+			$fields = $GLOBALS['system']->getDBObjectData('note_template_field', Array(
+				'templateid' => $this->id, 'id' => $this->_fields_to_delete,
+			), 'AND');
+			$dummy = new Note_Template_Field();
+			foreach ($fields as $fieldid => $details) {
+				$dummy->populate($fieldid, $details);
+				$dummy->delete();
+			}
 		}
 		foreach ($this->_fields as $field) {
 			$field->setValue('templateid', $this->id);
