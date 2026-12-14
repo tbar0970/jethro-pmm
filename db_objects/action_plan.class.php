@@ -90,6 +90,11 @@ class Action_Plan extends DB_Object
 		return null;
 	}
 
+	/**
+	 * @param string $prefix
+	 * @param list<string>|null $fields
+	 * @see docs/docs/developer/reference/action-plan-group-rows.md
+	 */
 	function printForm($prefix = '', $fields = NULL)
 	{
 		$GLOBALS['system']->includeDBClass('person_group');
@@ -133,10 +138,10 @@ class Action_Plan extends DB_Object
 					<th>Groups</th>
 					<td>
 						<strong>When this plan is executed, <b>add</b> the persons to these groups:</strong>
-						<table class="expandable valign-middle">
+						<table class="expandable valign-middle" data-expand-on-change="select.group-chooser">
 						<?php
 						$groups = array_get($actions, 'groups', Array());
-						if (empty($groups)) $groups = Array(0);
+						$groups[] = 0; // The last row is also the template for subsequent choices.
 						$mstatuses = array_get($actions, 'group_membership_statuses', Array());
 						$group_mark_present = array_get($actions, 'group_mark_present', Array());
 						foreach ($groups as $i => $groupid) {
