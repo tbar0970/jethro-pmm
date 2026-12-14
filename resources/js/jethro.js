@@ -587,6 +587,7 @@ $(document).ready(function() {
 
 
 	$('table.reorderable tbody').sortable(	{
+			items: '> ' + TBLib.activeRowSelector,
 			cursor: "move",
 			/*containment: "parent",*/
 			revert: 100,
@@ -605,6 +606,7 @@ $(document).ready(function() {
 
 	if (document.getElementById('custom-fields-editor')) {
 		$("#custom-fields-editor>tbody").sortable(	{
+			items: '> ' + TBLib.activeRowSelector,
 			cursor: "move",
 			/*containment: "parent",*/
 			revert: 100,
@@ -617,9 +619,9 @@ $(document).ready(function() {
 
 		$('#custom-fields-editor').parents('form').submit(function() {
 			var optionsMsg = fieldsMsg = '';
-			$(this).find('input[type=checkbox]').each(function() {
+			$(this).find('input[type=checkbox]:enabled').each(function() {
 				if (this.checked){
-					if (this.name.match(/fields_[0-9]+_delete/)) fieldsMsg = "\nDeleting a field will delete all values for that field from all persons.";
+					if (this.name === 'fields_delete[]') fieldsMsg = "\nDeleting a field will delete all values for that field from all persons.";
 					if (this.name.match(/fields_[0-9]+_options_delete/)) optionsMsg = "\nDeleting a select option will remove that value from all persons currently using it.";
 				}
 			})
@@ -732,7 +734,7 @@ JethroGroupChooser.groupTrees = {};
 JethroGroupChooser.onPageLoad = function() {
 	$('div.group-chooser-multi').each(JethroGroupChooser.initMultiChooser);
 
-	$('select.group-chooser, div.group-chooser-multi').mousedown(function(event) {
+	$(document).on('mousedown', 'select.group-chooser, div.group-chooser-multi', function(event) {
 		event.stopPropagation();
 		event.preventDefault();
 		var treeContainer = JethroGroupChooser.getTreeContainer(this);
@@ -824,6 +826,7 @@ JethroGroupChooser.getTreeContainer = function(selectBox)
 			showChildrenOnSearch: true,
 			showExpandCollapseAllButtons: true,
 			onSelectionChange: (selectedNodesData) => {
+				const previousValue = selectBox.value;
 				if (selectedNodesData.length > 0) {
 					ourOptionElt.value = selectedNodesData[0].id;
 					ourOptionElt.innerText = selectedNodesData[0].name;
@@ -831,8 +834,12 @@ JethroGroupChooser.getTreeContainer = function(selectBox)
 					ourOptionElt.value = '';
 					ourOptionElt.innerText = '---';
 				}
-				ourOptionElt.parentNode.selectedIndex = 0;
+				selectBox.selectedIndex = 0;
 				treeContainer.hide();
+				if (selectBox.value !== previousValue) {
+					$(selectBox).removeClass('active');
+					selectBox.dispatchEvent(new Event('change', { bubbles: true }));
+				}
 			}
 		});
 		if (selectBox.tagName == 'SELECT') {
@@ -1683,6 +1690,7 @@ JethroServiceProgram.copyServiceDetails = function(sourceCell, targetCell) {
 	var sourceCellFieldnameSuffix = sourceCell.find('input[name^='+topicTitlePrefix+']:first').attr('name').substr(topicTitlePrefix.length);
 	var targetTable = targetCell.find('table.service-details');
 	var replacementTable = sourceCell.find('table.service-details').clone(true);
+	replacementTable.find('tr.expandable-row-deleted').remove();
 	replacementTable.find('input, textarea').each(function() {
 		if (this.name) {
 			this.name = this.name.replace(sourceCellFieldnameSuffix, targetCellFieldnameSuffix);
@@ -2198,6 +2206,9 @@ JethroRoster.init = function() {
 		this.onchange = function() { JethroRoster.onAssignmentChange(this); };
 	});
 	$('table.roster > tbody > tr').each(function() { JethroRoster.updateClashesForRow($(this)); });
+	$(document).on('expandable-rowschange', 'table.roster table.expandable', function() {
+		JethroRoster.updateClashesForRow($(this).parents('tr:first'));
+	});
 
 	$('.roster select').change(function() {
 			$opt = $(this.options[this.selectedIndex]);
@@ -2260,6 +2271,8 @@ JethroRoster.updateClashesForRow = function(row) {
 	var sameRowInputs = row.find('input.person-search-single, select');
 	sameRowInputs.removeClass('clash');
 	sameRowInputs.each(function() {
+		// A row marked for deletion is not submitted, so it is not an assignment.
+		if (this.disabled) return;
 		var thisElt = this;
 		var thisVal = 0;
 		if (this.className == 'person-search-single') {
@@ -2618,7 +2631,7 @@ var personStatusCascaded = false;
 function handleNewPersonStatusChange()
 {
 	if (!personStatusCascaded && this.name == 'members_0_status') {
-		$('form#add-family .person-status select').attr('value', this.value);
+		$('form#add-family .person-status select:enabled').attr('value', this.value);
 		personStatusCascaded = true;
 		$('select.person-status').change();
 	}
@@ -2628,14 +2641,14 @@ var congregationCascaded = false;
 function handleNewPersonCongregationChange()
 {
 	if (!congregationCascaded && this.name == 'members_0_congregationid') {
-		$('form#add-family .congregation select').attr('value', this.value);
+		$('form#add-family .congregation select:enabled').attr('value', this.value);
 		congregationCascaded = true;
 	}
 }
 
 function handleNewFamilySubmit()
 {
-	var rows = ($('#add-family table.expandable>tbody>tr'));
+	var rows = $('#add-family table.expandable > tbody').children(TBLib.activeRowSelector);
 	var haveMember = false;
 	var haveErrors = false;
 	rows.each(function() {
@@ -2676,9 +2689,10 @@ function handleNewFamilySubmit()
 	if (haveErrors) return false;
 
 	if ( !haveMember) {
-		document.getElementsByName('members_0_first_name')[0].focus();
+		var firstName = rows.find('input[name$="_first_name"]').first();
+		firstName.focus();
 		alert('New family must have at least one member');
-		document.getElementsByName('members_0_first_name')[0].focus();
+		firstName.focus();
 		//TBLib.cancelValidation();
 		return false;
 	}
@@ -2687,7 +2701,7 @@ function handleNewFamilySubmit()
 
 function handleFamilyNameBlur()
 {
-	$('form#add-family .last_name input').each(new Function("if (this.value == '') this.value = '"+this.value.replace("'", "\\'")+"';"));
+	$('form#add-family .last_name input:enabled').each(new Function("if (this.value == '') this.value = '"+this.value.replace("'", "\\'")+"';"));
 }
 
 function handleFamilyFormSubmit()

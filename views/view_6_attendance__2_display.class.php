@@ -97,7 +97,7 @@ class View_Attendance__Display extends View
 				<tr>
 					<th><?php echo _('In');?></th>
 					<td class="valign-top fill-me">
-						<table class="expandable">
+						<table class="expandable deletable" data-expandable-key="select">
 							<?php
 							if (empty($this->cohortids)) {
 								Attendance_Record_Set::printCohortChooserRow(NULL);

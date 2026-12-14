@@ -296,7 +296,7 @@ class Custom_Field extends DB_Object
 	public static function printParamsSelect($prefix, $params)
 	{
 		?>
-		<table class="select-options table-condensed expandable reorderable">
+		<table class="select-options table-condensed expandable deletable no-name-increment reorderable">
 			<thead>
 				<tr>
 					<td colspan="2">
@@ -323,12 +323,11 @@ class Custom_Field extends DB_Object
 						<td>
 							<?php print_widget($prefix.'option_values[]', Array('type' => 'text'), $optionValue); ?>
 						</td>
-						<td class="center">
+						<td class="center expandable-delete-cell">
 							<?php
 							if ($optionID !== '') {
 								?>
 								<input type="checkbox" name="<?php echo $prefix; ?>options_delete[]" value="<?php echo $optionID; ?>"
-								data-toggle="strikethrough" data-target="row"
 								title="Click to delete this option" />
 								<?php
 							}
@@ -374,36 +373,38 @@ class Custom_Field extends DB_Object
 				$val['regex'] = array_get($_REQUEST, $prefix.'regex', '');
 				$val['template'] = array_get($_REQUEST, $prefix.'template', '');
 
-				// Also process the options for select fields:
-				if (!empty($_REQUEST[$prefix.'option_ids'])) {
+				// Pending deletes are submitted separately from the editable option rows.
+				$deletions = array_get($_REQUEST, $prefix.'options_delete', Array());
+				if ($deletions || !empty($_REQUEST[$prefix.'option_ids'])) {
 					$newOptions = $updateOptions = $deleteOptions = Array();
-					foreach ($_REQUEST[$prefix.'option_ids'] as $rank => $optionID) {
+					foreach ($deletions as $optionID) {
+						$option = $GLOBALS['system']->getDBObject('custom_field_option', (int)$optionID);
+						if ($option && (int)$option->getValue('fieldid') === (int)$this->id) {
+							$deleteOptions[$option->id] = $option;
+						}
+					}
+					foreach (array_get($_REQUEST, $prefix.'option_ids', Array()) as $rank => $optionID) {
 						$value = $_REQUEST[$prefix.'option_values'][$rank];
 						if ($optionID) {
-							// Update
-							if (in_array($optionID, array_get($_REQUEST, $prefix.'options_delete', Array()))) {
-								$deleteOptions[] = $GLOBALS['system']->getDBObject('custom_field_option', $optionID);
-							} else {
-								$updateOptions[$optionID] = $GLOBALS['system']->getDBObject('custom_field_option', $optionID);
-								$updateOptions[$optionID]->setValue('value', $value);
-								$updateOptions[$optionID]->setValue('rank', $rank);
-							}
-						} else {
-							// New
-							if (strlen($value)) {
-								$newOption = new Custom_Field_Option();
-								$newOption->setValue('value', $value);
-								$newOption->setValue('rank', $rank);
-								$newOptions[] = $newOption;
-							}
+							if (isset($deleteOptions[$optionID])) continue;
+							$option = $GLOBALS['system']->getDBObject('custom_field_option', (int)$optionID);
+							if (!$option || (int)$option->getValue('fieldid') !== (int)$this->id) continue;
+							$option->setValue('value', $value);
+							$option->setValue('rank', $rank);
+							$updateOptions[$optionID] = $option;
+						} else if (strlen($value)) {
+							$newOption = new Custom_Field_Option();
+							$newOption->setValue('value', $value);
+							$newOption->setValue('rank', $rank);
+							$newOptions[] = $newOption;
 						}
 					}
 					$this->_tmp['new_options'] = $newOptions;
 					$this->_tmp['update_options'] = $updateOptions;
 					$this->_tmp['delete_options'] = $deleteOptions;
-
+				}
+				if (!empty($_REQUEST[$prefix.'option_ids']) || isset($_REQUEST[$prefix.'allow_other'])) {
 					$val['allow_other'] = array_get($_REQUEST, $prefix.'allow_other', FALSE);
-
 				}
 				$this->setValue($fieldname, $val);
 

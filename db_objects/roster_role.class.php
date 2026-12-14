@@ -320,7 +320,7 @@ class Roster_Role extends DB_Object
 			if ($this->getValue('assign_multiple')) {
 				if (empty($currentval)) $currentval = Array('');
 				?>
-				<table class="expandable no-borders no-padding">
+				<table class="expandable deletable no-borders no-padding" data-expandable-key="select">
 				<?php
 				foreach ($currentval as $id) {
 					?>

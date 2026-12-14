@@ -5,7 +5,8 @@ include_once 'db_objects/service.class.php';
 class Roster_View extends DB_Object
 {
 	private $_members = Array();
-	private $_members_to_set = Array();
+	/** @var list<string>|null */
+	private $_members_to_set = NULL;
 
 	protected $_load_permission_level = NULL;
 	protected $_save_permission_level = PERM_MANAGEROSTERS;
@@ -144,7 +145,7 @@ class Roster_View extends DB_Object
 						}).change();
 				});
 				</script>
-				<table class="no-padding middle expandable">
+				<table class="no-padding middle expandable deletable" data-expandable-key="select[name='members[]']:enabled">
 				<?php
 				$members_to_print = $this->_members + Array(-1 => Array(
 					'role_id' => 0,
@@ -211,11 +212,10 @@ class Roster_View extends DB_Object
 							?>
 							</select>
 						</td>
-						<td class="nowrap">
-
+						<td class="expandable-delete-cell">
+							<?php /* Its own column keeps every row's arrows and × aligned. */ ?>
 							<img src="<?php echo BASE_URL; ?>/resources/img/arrow_up_thin_black.png" class="icon move-row-up" title="Move this role up" />
 							<img src="<?php echo BASE_URL; ?>/resources/img/arrow_down_thin_black.png" class="icon move-row-down" title="Move this role down" />
-							<img src="<?php echo BASE_URL; ?>/resources/img/cross_red.png" class="icon delete-row" title="Delete this role from the list" />
 						</td>
 					</tr>
 					<?php
@@ -252,20 +252,20 @@ class Roster_View extends DB_Object
 	function save()
 	{
 		$res = parent::save();
-		$this->_saveMemberRoles();
+		if ($res) $this->_saveMemberRoles();
 		return $res;
 	}
 
 	function create()
 	{
 		$res = parent::create();
-		$this->_saveMemberRoles();
+		if ($res) $this->_saveMemberRoles();
 		return $res;
 	}
 
 	function _saveMemberRoles()
 	{
-		if (!empty($this->_members_to_set)) {
+		if ($this->_members_to_set !== NULL) {
 			$sql = 'DELETE FROM roster_view_role_membership WHERE roster_view_id = '.(int)$this->id;
 			$q = $GLOBALS['db']->query($sql);
 			$sql = 'DELETE FROM roster_view_service_field WHERE roster_view_id = '.(int)$this->id;
@@ -296,7 +296,7 @@ class Roster_View extends DB_Object
 				$q = $GLOBALS['db']->query($sql);
 			}
 
-			$this->_members_to_set = Array();
+			$this->_members_to_set = NULL;
 			$this->load($this->id);
 		}
 	}

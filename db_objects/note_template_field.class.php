@@ -105,7 +105,7 @@ class Note_Template_Field extends DB_Object
 			case 'params':
 				$options = Array();
 				$toDelete = array_get($_REQUEST, $prefix.'options_delete', Array());
-				foreach ($_REQUEST[$prefix.'option_ids'] as $i => $id) {
+				foreach (array_get($_REQUEST, $prefix.'option_ids', Array()) as $i => $id) {
 					if (!in_array($id, $toDelete)) {
 						$o = trim($_REQUEST[$prefix.'option_values'][$i]);
 						if ($o !== '') {
