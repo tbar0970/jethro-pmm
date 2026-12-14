@@ -526,7 +526,7 @@ class Service_Component extends DB_Object
      */
 	public function canDelete($trigger_messages=FALSE)
 	{
-        $hasItem = (boolean)$GLOBALS['db']->queryOne("SELECT EXISTS (
+        $hasItem = (bool)$GLOBALS['db']->queryOne("SELECT EXISTS (
             SELECT 1
                 FROM service
                 JOIN service_item ON service_item.serviceid=service.id
