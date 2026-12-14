@@ -756,6 +756,42 @@ class Roster_View extends DB_Object
 							$date_absences[] = $ab['personid'];
 						}
 					}
+				} else {
+					$names = [];
+					$empty_row = true;
+					foreach ($this->_members as $id => $mdetail) {
+						$mnames = [];
+						if ($mdetail['role_id']) {
+							foreach (array_get($ddetail['assignments'], $mdetail['role_id'], Array()) as $rank => $vs) {
+								$personid = $vs['personid'];
+								if (!$public && !$vs['assigneehidden']) {
+									$href = '?view=persons&personid='.$personid;
+									$n = '<span class="nowrap">';
+									$n .= '<a data-personid="'.$personid . '" href="'.$href.'" title="Assigned by '.ents($vs['assigner']).' on '.format_datetime($vs['assignedon']).'">'.ents($vs['name']).'</a>';
+									if (strlen(strval($vs['absenceid']))) {
+										$n .= ' <a href="'.$href.'#rosters" class="label label-important" title="Planned absence: '.ents($vs['absence_comment']).'">!</i></a>';
+									}
+									if (('' === $vs['email'])) $n .= ' <img class="visible-desktop" src="'.BASE_URL.'/resources/img/no_email.png" title="No Email Address" />';
+									if (('' === $vs['mobile']) && SMS_Sender::canSend()) {
+										$n .= ' <img class="visible-desktop" src="'.BASE_URL.'/resources/img/no_phone.png" title="No Mobile" />';
+									}
+									$n .= '</span>';
+									$mnames[] = $n;
+								} else {
+									$mnames[] = '<span data-personid="'.$personid.'">'.nbsp(ents($vs['name'])).'</span>';;
+								}
+							}
+							if ($mnames) {
+								$empty_row = false;
+							}
+							$names[$id] = $mnames;
+						} else if (!empty($ddetail['service'][$mdetail['congregationid']])) {
+							$empty_row = false;
+						}
+					}
+					if ($empty_row) {
+						continue;
+					}
 				}
 				$class_clause = ($date == $this_sunday) ? 'class="roster-next"' : '';
 				?>
@@ -829,27 +865,7 @@ class Roster_View extends DB_Object
 							}
 							$role_objects[$mdetail['role_id']]->printChooser($date, $currentval, $date_absences);
 						} else {
-							$names = Array();
-							foreach (array_get($ddetail['assignments'], $mdetail['role_id'], Array()) as $rank => $vs) {
-								$personid = $vs['personid'];
-								if (!$public && !$vs['assigneehidden']) {
-									$href = '?view=persons&personid='.$personid;
-									$n = '<span class="nowrap">';
-									$n .= '<a data-personid="'.$personid . '" href="'.$href.'" title="Assigned by '.ents($vs['assigner']).' on '.format_datetime($vs['assignedon']).'">'.ents($vs['name']).'</a>';
-									if (strlen(strval($vs['absenceid']))) {
-										$n .= ' <a href="'.$href.'#rosters" class="label label-important" title="Planned absence: '.ents($vs['absence_comment']).'">!</i></a>';
-									}
-									if (('' === $vs['email'])) $n .= ' <img class="visible-desktop" src="'.BASE_URL.'/resources/img/no_email.png" title="No Email Address" />';
-									if (('' === $vs['mobile']) && SMS_Sender::canSend()) {
-										$n .= ' <img class="visible-desktop" src="'.BASE_URL.'/resources/img/no_phone.png" title="No Mobile" />';
-					                }
-									$n .= '</span>';
-									$names[] = $n;
-								} else {
-									$names[] = '<span data-personid="'.$personid.'">'.nbsp(ents($vs['name'])).'</span>';;
-								}
-							}
-							echo implode("<br />", $names);
+							echo implode("<br />", $names[$id]);
 						}
 					} else {
 						echo '<div class="service-field-'.$mdetail['service_field'].'">';
