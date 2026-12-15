@@ -150,21 +150,39 @@ class Emailer
 	private static function _transport()
 	{
 		if (defined('SMTP_SERVER') && SMTP_SERVER) {
-			$port = (defined('SMTP_PORT') && SMTP_PORT) ? SMTP_PORT : 25;
-			$encryption = defined('SMTP_ENCRYPTION') ? SMTP_ENCRYPTION : '';
-			$scheme = ($encryption === 'ssl') ? 'smtps' : 'smtp';
-			$userinfo = '';
-			if (defined('SMTP_USERNAME') && SMTP_USERNAME) {
-				$userinfo = SMTP_USERNAME;
-				if (defined('SMTP_PASSWORD') && SMTP_PASSWORD) $userinfo .= ':' . SMTP_PASSWORD;
-				$userinfo .= '@';
-			}
-			return Transport::fromDsn($scheme . '://' . $userinfo . SMTP_SERVER . ':' . $port);
+			return Transport::fromDsn(self::smtpDsn(
+				SMTP_SERVER,
+				(defined('SMTP_PORT') && SMTP_PORT) ? SMTP_PORT : 25,
+				defined('SMTP_ENCRYPTION') ? SMTP_ENCRYPTION : '',
+				defined('SMTP_USERNAME') ? (string)SMTP_USERNAME : '',
+				defined('SMTP_PASSWORD') ? (string)SMTP_PASSWORD : ''
+			));
 		}
 		if (defined('SENDMAIL_COMMAND') && SENDMAIL_COMMAND) {
 			return Transport::fromDsn('sendmail://default?command=' . rawurlencode(SENDMAIL_COMMAND));
 		}
 		return Transport::fromDsn('native://default');
+	}
+
+	/**
+	 * The Symfony Mailer DSN for an SMTP server.
+	 *
+	 * $encryption is SMTP_ENCRYPTION: 'ssl' connects with implicit TLS (smtps), 'tls' uses
+	 * STARTTLS when the server offers it, and '' means no encryption. Symfony would otherwise
+	 * upgrade to STARTTLS whenever the server offers it, as SwiftMailer did not: with a local
+	 * MTA, whose certificate does not name SMTP_SERVER (e.g. 'localhost'), every send failed.
+	 *
+	 * @param int|string $port
+	 */
+	public static function smtpDsn(string $server, $port, string $encryption, string $username = '', string $password = ''): string
+	{
+		$scheme = ($encryption === 'ssl') ? 'smtps' : 'smtp';
+		$userinfo = '';
+		if ($username !== '') {
+			$userinfo = $username . ($password !== '' ? ':' . $password : '') . '@';
+		}
+		$options = ($encryption === '') ? '?auto_tls=false' : '';
+		return $scheme . '://' . $userinfo . $server . ':' . $port . $options;
 	}
 
 	static function validateAddress($email) {
