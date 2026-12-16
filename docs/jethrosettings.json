@@ -556,7 +556,7 @@
       "type": "text",
       "label": "Smtp Encryption",
       "description": "Encryption method for SMTP server",
-      "explanation": "",
+      "explanation": "'ssl' for implicit TLS (usually port 465), 'tls' for STARTTLS when the server offers it (usually port 587), or empty for no encryption, as for a local mail server on port 25.",
       "default": "",
       "note": "Encryption method for SMTP server"
     },
