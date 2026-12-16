@@ -42,6 +42,9 @@ jobs:
           php-version: ${{ matrix.version }}
           extensions: gd, gettext, curl
 
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
       - name: Run unit tests
         run: php tests/unit/run.php
 
