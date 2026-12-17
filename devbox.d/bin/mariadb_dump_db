@@ -2,8 +2,8 @@
 # Usage: mariadb_dump_db DB [AS_NAME] > dump.sql
 # Dump DB to stdout, normalized for reloading: database references renamed to
 # AS_NAME (default: DB) and DEFINERs rewritten to jethro@localhost.
-# Regenerate the functional test fixture with:
-#   mariadb_dump_db jethro_functest | gzip > tests/functional/testdata/demodata.sql.gz
+# Name demo fixtures demodata-X.Y.sql.gz, where X.Y is the last fully applied
+# schema upgrade. See docs/docs/developer/DEVELOPMENT_FUNCTESTS.md.
 
 [[ $# -ge 1 && $# -le 2 ]] || { sed -n '2,6s/^# \?//p' "$0"; exit 2; }
 set -o pipefail
