@@ -110,7 +110,7 @@ class Service_Item extends DB_Object
 		}
 		$SQL .= '
 				GROUP BY sc.id, sc.title
-				ORDER BY usage_count DESC';
+				ORDER BY usage_count DESC, sc.title, sc.id';
 		return $db->queryAll($SQL);
 	}
 
