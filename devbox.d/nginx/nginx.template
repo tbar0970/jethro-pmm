@@ -1,8 +1,9 @@
 # Nginx config for Jethro PMM development (devbox)
 # Generated from nginx.template — envsubst expands every environment variable; the template
 # uses ${NGINX_WEB_PORT}, ${NGINX_WEB_SERVER_NAME}, ${NGINX_WEB_ROOT}, ${PHPFPM_UNIX_SOCKET},
-# ${NGINX_LOG_DIR} and ${MAILPIT_SOCKET_DIR} (devbox.json sets the latter).
-# PHP-FPM listens on unix socket $PHPFPM_UNIX_SOCKET (set by the devbox php plugin, cf. MYSQL_UNIX_PORT).
+# ${SMSMOCK_FPM_SOCKET}, ${NGINX_LOG_DIR} and ${MAILPIT_SOCKET_DIR} (devbox.json sets the last two).
+# PHP-FPM listens on unix socket $PHPFPM_UNIX_SOCKET (set by the devbox php plugin, cf. MYSQL_UNIX_PORT);
+# smsmockserver has its own pool/socket $SMSMOCK_FPM_SOCKET.
 
 events {}
 
@@ -27,10 +28,17 @@ http {
         'jethrouser=$upstream_http_x_jethro_user '
         'jethrouid=$upstream_http_x_jethro_uid';
 
-    # -- PHP-FPM upstream (single backend, single tenant) --
+    # -- PHP-FPM upstreams (single tenant) --
     # Unix socket, same pattern as the mariadb plugin's MYSQL_UNIX_PORT.
     upstream php_backend {
         server unix:${PHPFPM_UNIX_SOCKET};
+    }
+
+    # The SMS mock server gets its own pool (devbox.d/php/php-fpm.conf [smsmock])
+    # so Jethro's HTTP self-calls into /smsmockserver/ cannot starve and deadlock
+    # Jethro's own pool.
+    upstream smsmock_backend {
+        server unix:${SMSMOCK_FPM_SOCKET};
     }
 
     server {
@@ -157,6 +165,26 @@ http {
             proxy_set_header Host $http_host;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection $http_connection;
+        }
+
+        # ====================================================================
+        # Mock SMS server — served through its own PHP-FPM pool ([smsmock]).
+        # /smsmockserver/ → index page listing default providers and test profiles
+        # /smsmockserver/5centsms/ → 5CentSMS default (no overrides)
+        # /smsmockserver/cellcast/ → Cellcast default (no overrides)
+        # /smsmockserver/tests/functional/{dir}/{scenario}/ → loads {dir}/{scenario}.smsmock.php
+        # ====================================================================
+
+        # Redirect no-slash to slashed (preserving query string)
+        location = /smsmockserver { return 302 /smsmockserver/$is_args$args; }
+
+        location ~ ^/smsmockserver(/.*)?$ {
+            root ../../../smsmockserver/webroot;
+            include fastcgi.conf;
+            fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;
+            fastcgi_param SCRIPT_NAME /smsmockserver/index.php;
+            fastcgi_param PATH_INFO $1;
+            fastcgi_pass smsmock_backend;
         }
 
         # ====================================================================

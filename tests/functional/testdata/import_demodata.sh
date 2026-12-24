@@ -1,19 +1,20 @@
 #!/bin/bash
-# Refresh the demo data ('devbox run demodata') source file demodata-${JETHRO_VERSION}.sql.gz with data from online (https://github.com/tbar0970/jethro-pmm/pull/1398), with 'demo' password set to well-known password qfntt7eYuwHs123
+# Usage: import_demodata.sh SCHEMA_BASELINE
+# Refresh demodata-SCHEMA_BASELINE.sql.gz from the published demo dump.
+# The argument is the last fully applied schema upgrade in the dump, as X.Y.
 
 set -euo pipefail
 
-
-: ${JETHRO_VERSION:?Please run in a devbox shell (JETHRO_VERSION is unset)}
+baseline=${1-}
+if [[ $# != 1 || ! $baseline =~ ^[0-9]+\.[0-9]+$ ]]; then
+	echo >&2 "Usage: ${0##*/} SCHEMA_BASELINE (X.Y)"
+	exit 2
+fi
 
 basedir="$(dirname "$(readlink -f "$0")")"
+fixture="$basedir/demodata-$baseline.sql.gz"
 
 echo "Downloading demodata.."
-curl -L 'https://easyjethro.com.au/demo/jethro_demodata.gz' -o "$basedir/demodata-${JETHRO_VERSION}.sql.gz"
-echo "$basedir/demodata-${JETHRO_VERSION}.sql.gz has been updated"
-echo "To load into the 'jethro' database, run:"
-if [[ -v DEVBOX_SHELL_ENABLED ]]; then
-	echo "jethro_load_demodata"
-else
-	echo "$(realpath --relative-to="$PWD" "$basedir/../../..")/devbox run demodata"
-fi
+curl -fL 'https://easyjethro.com.au/demo/jethro_demodata.gz' -o "$fixture"
+echo "$fixture has been updated"
+echo "From the checkout root, run './devbox run demodata' to load the newest compatible fixture."

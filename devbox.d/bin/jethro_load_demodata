@@ -1,10 +1,16 @@
 #!/bin/bash -eu
-# Usage: jethro_load_demodata DB [SYSTEM_NAME]
-# Recreate DB and fill it with the demo/functional-test data: the SQL dump (a
-# 2.39.1 export of the demo instance), then the upgrade scripts from 2.40 on.
+# Usage: jethro_load_demodata [--require-older] DB [SYSTEM_NAME]
+# Recreate DB from the newest compatible demo/functional-test fixture, then
+# apply upgrades from its schema baseline through the checkout's release series.
+# See docs/docs/developer/DEVELOPMENT_FUNCTESTS.md for fixture naming.
 # SYSTEM_NAME optionally overrides the SYSTEM_NAME setting of the loaded data.
 # Everything but the recreate step runs as the plain 'jethro' user.
 
+require_older=false
+if [[ ${1-} == --require-older ]]; then
+	require_older=true
+	shift
+fi
 [[ $# -ge 1 && $# -le 2 ]] || { sed -n '2,5s/^# \?//p' "$0"; exit 2; }
 set -o pipefail
 
@@ -12,9 +18,66 @@ db="$1"
 system_name="${2-}"
 cd "$(dirname "$(readlink -f "$0")")/../.."  # repo root: upgrades/ and testdata/ are relative
 
-dump=tests/functional/testdata/demodata-${JETHRO_VERSION}.sql.gz
+fail() { echo >&2 "$*"; exit 1; }
 
-[[ -f $dump ]] || { echo >&2 "We don't have sample data for $JETHRO_VERSION (no $dump)."; exit 1; }
+# Compare release series as two integers, not as decimals or strings.
+series_lt() {
+	local a_major=${1%.*} a_minor=${1#*.} b_major=${2%.*} b_minor=${2#*.}
+	(( 10#$a_major < 10#$b_major ||
+		(10#$a_major == 10#$b_major && 10#$a_minor < 10#$b_minor) ))
+}
+
+version=${JETHRO_VERSION:-}
+[[ $version =~ ^([0-9]+\.[0-9]+)\.[0-9]+(-.+)?$ ]] ||
+	fail "Expected JETHRO_VERSION in X.Y.Z[-suffix] form, got '${version:-unset}'."
+target=${BASH_REMATCH[1]}
+testdata=tests/functional/testdata
+dump=
+baseline=
+for file in "$testdata"/demodata-*.sql.gz; do
+	[[ -f $file && ${file##*/} =~ ^demodata-([0-9]+\.[0-9]+)\.sql\.gz$ ]] || continue
+	series=${BASH_REMATCH[1]}
+	series_lt "$target" "$series" && continue
+	if $require_older && ! series_lt "$series" "$target"; then
+		continue
+	fi
+	if [[ -z $baseline ]] || series_lt "$baseline" "$series"; then
+		dump=$file
+		baseline=$series
+	fi
+done
+if [[ -z $dump ]]; then
+	if $require_older; then
+		fail "No sample data with a schema older than $target in $testdata."
+	fi
+	fail "No sample data with a schema at or below $target in $testdata."
+fi
+
+# Emit migrations keyed by series and phase: SQL before post-upgrade PHP for
+# each series. Hosted-only PHP utilities are not database upgrade steps here.
+pending_migrations() {
+	local file series phase
+	for file in upgrades/*.sql upgrades/*.php; do
+		[[ ${file##*/} =~ ^[0-9]+-upgrade-to-([0-9]+\.[0-9]+)(-.+)?\.(sql|php)$ ]] || continue
+		series=${BASH_REMATCH[1]}
+		series_lt "$baseline" "$series" && ! series_lt "$target" "$series" || continue
+		case "$file" in
+			*.sql) phase=0 ;;
+			*-ej.php|*-ej-*.php) continue ;;
+			*.php) phase=1 ;;
+		esac
+		printf '%s\t%s\t%s\n' "$series" "$phase" "$file"
+	done
+}
+
+# The fake SMS rows use provider values introduced in the 2.40 schema.
+load_sms_history=false
+if ! series_lt "$target" 2.40; then
+	load_sms_history=true
+	fakesmses=$testdata/fakesmses.sql.gz
+	fakesmses_tsv=$testdata/fakesmses.tsv.gz
+	[[ -f $fakesmses && -f $fakesmses_tsv ]] || fail "Missing fake SMS fixture: $fakesmses or $fakesmses_tsv"
+fi
 # Empty database first, so a reload cannot leave tables behind that the dump and
 # the upgrade scripts no longer know about.
 mariadb_recreate_db "$db"
@@ -24,26 +87,34 @@ echo "Loading $dump into '$db'..."
 # 'jethro' user, so the dump loads without root privileges.
 zcat "$dump" | mariadb_rename --database "$db" | mariadb "$db"
 
-echo "Applying upgrade scripts from 2.40 on..."
-# The dump already includes everything up to 2026-upgrade-to-2.39.sql, which is not
-# safe to re-run (it shifts setting ranks on every run).
-ls upgrades/*.sql | sort --version-sort | sed '0,/2\.39\.sql/ d' | while read -r sql; do
-	echo "  $sql"
-	mariadb "$db" < "$sql"
-done
+echo "Applying upgrades after $baseline through $target..."
+while IFS=$'\t' read -r _series phase migration; do
+	echo "  $migration"
+	if [[ $phase == 0 ]]; then
+		mariadb "$db" < "$migration"
+	else
+		devbox.d/bin/utf8mb4_convert_db "$db" "$PWD/$migration"
+	fi
+done < <(pending_migrations | LC_ALL=C sort -t $'\t' -k1,1V -k2,2n -k3,3V)
 
-# PHP upgrade steps are part of the upgrade sequence too (2.40 ships the
-# latin1-to-utf8mb4 charset fixer), but they need a conf.php targeting $db,
-# which utf8mb4_convert_db provides.
-echo "Applying post-upgrade PHP scripts from 2.40 on..."
-ls upgrades/*.php | sort --version-sort | sed '0,/2\.40/ d' | while read -r php; do
-	echo "  $php"
-	devbox.d/bin/utf8mb4_convert_db "$db" "$PWD/$php"
-done
+sms_summary=
+if $load_sms_history; then
+	# Decompress the rows beside the SQL's LOAD DATA working directory.
+	echo "Loading fake SMS history: $fakesmses"
+	fakesmses_dir=$(mktemp -d)
+	trap 'rm -rf "$fakesmses_dir"' EXIT
+	zcat "$fakesmses_tsv" > "$fakesmses_dir/fakesmses.tsv"
+	fakesmses_sql="$PWD/$fakesmses"
+	( cd "$fakesmses_dir" && zcat "$fakesmses_sql" | mariadb --local-infile=1 "$db" )
+
+	# The database is already utf8mb4; clear the 2.40 upgrade's charset warning.
+	mariadb "$db" -e "DELETE FROM setting WHERE symbol='NEEDS_UTF8MB4_UPGRADE';"
+	sms_summary=", ', ', (SELECT COUNT(*) FROM sms), ' SMSes'"
+fi
 
 if [[ -n "$system_name" ]]; then
 	mariadb "$db" -e "UPDATE setting SET value='${system_name//\'/\'\'}' WHERE symbol='SYSTEM_NAME' AND value='Functional Testing';"
 fi
 
-mariadb "$db" -sNBe "SELECT CONCAT('Loaded into \`$db\`: ', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'), ' tables, ', (SELECT COUNT(*) FROM _person), ' people');"
+mariadb "$db" -sNBe "SELECT CONCAT('Loaded into \`$db\`: ', (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db'), ' tables, ', (SELECT COUNT(*) FROM _person), ' people'$sms_summary);"
 echo "Connect with: devbox run mariadb $db"
